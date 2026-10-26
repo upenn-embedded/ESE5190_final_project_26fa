@@ -7,7 +7,7 @@
 | Team Member Name | Email Address       |
 |------------------|---------------------|
 | [Xinyi Gong]         | [Xinyig10@engineering.upenn.edu]           |
-| [Name 2]         | [Email 2]           |
+| [Kevin Zhao]         | [kzhao426@engineering.upenn.edu]           |
 | [Zikang Li]         | [Zikangl@engineering.upenn.edu]           |
 
 **GitHub Repository URL:**  https://github.com/xinyigbytes10/ESE5190_final_project_26fa
