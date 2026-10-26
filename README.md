@@ -30,6 +30,7 @@ Integrating these subsystems provides an opportunity to explore how embedded com
 
 
 ### 3. System Block Diagram
+<img width="1066" height="2048" alt="image" src="https://github.com/user-attachments/assets/e8c00094-a118-45a0-914c-103230eb6e84" />
 
 ### 4. Design Sketches
 
