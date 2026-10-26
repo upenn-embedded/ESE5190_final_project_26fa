@@ -87,9 +87,6 @@ Integrating these subsystems provides an opportunity to explore how embedded com
 | 15% contingency      |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |        |       | $236.51        |
 
 
-
-## 1. Bill of Materials (BOM)
-
 The proposed system consists of a wearable gesture controller and a four-wheel mobile robot. The major components are selected to support wireless gesture recognition, real-time closed-loop motor control, stable power distribution, and transportation of at least 200 g of cargo.
 
 | Component | Selected Part | Qty. | Purpose and Justification |
