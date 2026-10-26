@@ -10,7 +10,7 @@
 | [Name 2]         | [Email 2]           |
 | [Name 3]         | [Email 3]           |
 
-**GitHub Repository URL:**
+**GitHub Repository URL:**  https://github.com/xinyigbytes10/ESE5190_final_project_26fa
 
 **GitHub Pages Website URL:** [for final submission]*
 
