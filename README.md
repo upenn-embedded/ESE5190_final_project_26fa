@@ -8,7 +8,7 @@
 |------------------|---------------------|
 | [Xinyi Gong]         | [Xinyig10@engineering.upenn.edu]           |
 | [Name 2]         | [Email 2]           |
-| [Name 3]         | [Email 3]           |
+| [Zikang Li]         | [Zikangl@engineering.upenn.edu]           |
 
 **GitHub Repository URL:**  https://github.com/xinyigbytes10/ESE5190_final_project_26fa
 
