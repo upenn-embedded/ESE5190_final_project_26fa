@@ -6,7 +6,7 @@
 
 | Team Member Name | Email Address       |
 |------------------|---------------------|
-| [Xinyi Gong]         | [Email 1]           |
+| [Xinyi Gong]         | [Xinyig10@engineering.upenn.edu]           |
 | [Name 2]         | [Email 2]           |
 | [Name 3]         | [Email 3]           |
 
