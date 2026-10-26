@@ -1,12 +1,12 @@
 # Final Project
 
-**Team Number:**
+**Team Number:**  T15
 
-**Team Name:**
+**Team Name:**  
 
 | Team Member Name | Email Address       |
 |------------------|---------------------|
-| [Name 1]         | [Email 1]           |
+| [Xinyi Gong]         | [Email 1]           |
 | [Name 2]         | [Email 2]           |
 | [Name 3]         | [Email 3]           |
 
