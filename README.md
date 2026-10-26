@@ -18,7 +18,16 @@
 
 ### 1. Abstract
 
+We propose to develop a gesture-controlled assistive mobile robot designed to help individuals with limited mobility transport lightweight personal belongings. A wearable ESP32-based controller will interpret hand gestures using an inertial measurement unit (IMU) and wirelessly communicate movement commands to a mobile robot. The robotic platform will use an STM32 microcontroller for real-time motor control, encoder feedback, and sensor integration.
+
 ### 2. Motivation
+Individuals with limited mobility may experience difficulties carrying everyday belongings or transporting objects independently.
+Our proposed robot aims to provide an intuitive, hands-free or reduced-hand-function interface for transporting items of up to 200g. 
+The project addresses two major engineering challenges:
+Human-Robot Interaction: Developing a wearable gesture-based control interface using IMU sensing and wireless communication.
+Real-Time Motion Control: Implementing STM32-based PWM generation, encoder feedback, and closed-loop motor control.
+Integrating these subsystems provides an opportunity to explore how embedded computing, power electronics, and robotics can work together in a practical assistive device.
+
 
 ### 3. System Block Diagram
 
