@@ -10,7 +10,7 @@
 | [Kevin Zhao]     | [kzhao426@engineering.upenn.edu] |
 | [Zikang Li]      | [Zikangl@engineering.upenn.edu]  |
 
-**GitHub Repository URL:**  https://github.com/xinyigbytes10/ESE5190_final_project_26fa
+**GitHub Repository URL:**  [https://github.com/xinyigbytes10/ESE5190_final_project_26fa](https://github.com/upenn-embedded/ESE5190_final_project_26fa)
 
 **GitHub Pages Website URL:** [for final submission]*
 
