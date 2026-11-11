@@ -1,0 +1,258 @@
+/*
+ * ESE 5190 - Wearable ESP-NOW Transmitter (USB-only bench test)
+ * Board: Adafruit Feather ESP32-S3 (Arduino ESP32 core 3.x)
+ * IMU: LSM6DSO over I2C, SDA=GPIO3, SCL=GPIO4, address 0x6B or 0x6A.
+ * Gesture mapping preserved from successful real glove tests on Nov 8, 2026:
+ *   physical UP = FORWARD, DOWN = BACKWARD, LEFT = LEFT, RIGHT = RIGHT.
+ * IMPORTANT: Verify RECEIVER_MAC_TEXT against current Robot receiver STA MAC.
+ * Wi-Fi on fixed channel 1; ESP-NOW unicast at 100 ms intervals.
+ */
+
+#include <Arduino.h>
+#include <Wire.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <WiFi.h>
+#include <esp_now.h>
+#include <esp_wifi.h>
+
+// ===== EDIT THIS ONE LINE after flashing receiver =====
+const char* RECEIVER_MAC_TEXT = "68:ee:8f:73:b1:90"; // Verify against receiver STA MAC on boot
+// Example format only: "AA:BB:CC:DD:EE:FF" (use YOUR receiver's STA MAC)
+
+constexpr int SDA_PIN = 3;
+constexpr int SCL_PIN = 4;
+constexpr uint8_t WIFI_CHANNEL = 1; // MUST match receiver.
+constexpr uint32_t PACKET_MAGIC = 0x47534C56UL;
+constexpr uint8_t PACKET_VERSION = 1;
+
+constexpr float TILT_THRESHOLD_G = 0.28f;
+constexpr float EMA_ALPHA = 0.30f;
+constexpr uint32_t SAMPLE_MS = 40;
+constexpr int STABLE_SAMPLES = 3;
+constexpr uint32_t SEND_MS = 100;
+
+enum Command : uint8_t { STOP = 0, FORWARD = 1, BACKWARD = 2, LEFT = 3, RIGHT = 4 };
+struct __attribute__((packed)) CommandPacket {
+  uint32_t magic;
+  uint8_t version;
+  uint8_t command;
+  uint32_t sequence;
+};
+static_assert(sizeof(CommandPacket) == 10, "Unexpected packet size");
+
+uint8_t receiverMac[6] = {};
+bool wirelessReady = false;
+bool imuReady = false;
+uint8_t imuAddress = 0;
+float restX = 0, restY = 0;
+float filtX = 0, filtY = 0, filtZ = 0;
+Command activeCommand = STOP;
+Command candidateCommand = STOP;
+int candidateCount = 0;
+uint32_t lastSend = 0;
+uint32_t sequenceNum = 0;
+
+const char* commandName(Command command) {
+  switch (command) {
+    case FORWARD: return "FORWARD";
+    case BACKWARD: return "BACKWARD";
+    case LEFT: return "LEFT";
+    case RIGHT: return "RIGHT";
+    default: return "STOP";
+  }
+}
+
+bool parseMac(const char* text, uint8_t mac[6]) {
+  unsigned int v[6];
+  if (sscanf(text, "%2x:%2x:%2x:%2x:%2x:%2x",
+             &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 6) {
+    return false;
+  }
+  for (int i = 0; i < 6; ++i) {
+    if (v[i] > 255) return false;
+    mac[i] = (uint8_t)v[i];
+  }
+  return true;
+}
+
+void startWireless() {
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect();
+  WiFi.setSleep(false);
+  delay(100);
+  Serial.print("TRANSMITTER STA MAC: ");
+  Serial.println(WiFi.macAddress());
+
+  if (esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE) != ESP_OK) {
+    Serial.println("ERROR: Could not set Wi-Fi channel!");
+    return;
+  }
+  if (esp_now_init() != ESP_OK) {
+    Serial.println("ERROR: esp_now_init failed!");
+    return;
+  }
+  if (!parseMac(RECEIVER_MAC_TEXT, receiverMac)) {
+    Serial.println("ERROR: Replace PASTE_RECEIVER_MAC_HERE with receiver's STA MAC!");
+    return;
+  }
+
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, receiverMac, 6);
+  peer.channel = WIFI_CHANNEL;
+  peer.ifidx = WIFI_IF_STA;
+  peer.encrypt = false; // Unencrypted lab prototype; secure before deployment.
+  esp_err_t result = esp_now_add_peer(&peer);
+  if (result != ESP_OK) {
+    Serial.printf("ERROR: esp_now_add_peer failed, code=%d\n", (int)result);
+    return;
+  }
+  wirelessReady = true;
+  Serial.printf("ESP-NOW ready | channel=%u | receiver=%s\n", WIFI_CHANNEL, RECEIVER_MAC_TEXT);
+}
+
+bool readRegister(uint8_t address, uint8_t reg, uint8_t* buffer, uint8_t length) {
+  Wire.beginTransmission(address);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return false;
+  uint8_t n = Wire.requestFrom(address, length, (uint8_t)true);
+  if (n != length) return false;
+  for (uint8_t i = 0; i < length; ++i) buffer[i] = Wire.read();
+  return true;
+}
+
+bool writeRegister(uint8_t reg, uint8_t value) {
+  Wire.beginTransmission(imuAddress);
+  Wire.write(reg);
+  Wire.write(value);
+  return Wire.endTransmission(true) == 0;
+}
+
+bool readAcceleration(float &ax, float &ay, float &az) {
+  uint8_t raw[6];
+  if (!readRegister(imuAddress, 0x28, raw, 6)) return false;
+  int16_t x = (int16_t)((uint16_t)raw[0] | ((uint16_t)raw[1] << 8));
+  int16_t y = (int16_t)((uint16_t)raw[2] | ((uint16_t)raw[3] << 8));
+  int16_t z = (int16_t)((uint16_t)raw[4] | ((uint16_t)raw[5] << 8));
+  ax = x * 0.000061f;
+  ay = y * 0.000061f;
+  az = z * 0.000061f;
+  return true;
+}
+
+Command gestureFromTilt(float dx, float dy, float az) {
+  float gravityMagnitude = sqrtf(filtX*filtX + filtY*filtY + az*az);
+  if (gravityMagnitude < 0.75f || gravityMagnitude > 1.25f) return STOP;
+  if (fabsf(dx) < TILT_THRESHOLD_G && fabsf(dy) < TILT_THRESHOLD_G) return STOP;
+
+  // Actual verified glove direction mapping: preserve these signs.
+  if (fabsf(dy) > fabsf(dx) * 1.20f && fabsf(dy) >= TILT_THRESHOLD_G)
+    return (dy < 0) ? LEFT : RIGHT;
+  if (fabsf(dx) > fabsf(dy) * 1.20f && fabsf(dx) >= TILT_THRESHOLD_G)
+    return (dx < 0) ? BACKWARD : FORWARD;
+  return STOP; // Diagonal/ambiguous tilt
+}
+
+void startIMU() {
+  Wire.begin(SDA_PIN, SCL_PIN);
+  Wire.setClock(100000);
+  Serial.printf("IMU I2C: SDA=GPIO%d SCL=GPIO%d\n", SDA_PIN, SCL_PIN);
+
+  for (uint8_t address : { (uint8_t)0x6A, (uint8_t)0x6B }) {
+    uint8_t who = 0;
+    if (readRegister(address, 0x0F, &who, 1)) {
+      Serial.printf("WHO_AM_I at 0x%02X = 0x%02X\n", address, who);
+      if (who == 0x6C) { imuAddress = address; break; }
+    }
+  }
+  if (!imuAddress) {
+    Serial.println("ERROR: LSM6DSO missing. Will transmit STOP only.");
+    return;
+  }
+  // BDU+auto-increment, 104 Hz accelerometer at +/-2 g.
+  if (!writeRegister(0x12, 0x44) || !writeRegister(0x10, 0x40)) {
+    Serial.println("ERROR: IMU init failed. Will transmit STOP only.");
+    return;
+  }
+  delay(100);
+  Serial.println("Keep glove FLAT AND STILL for 2 seconds...");
+  float ax, ay, az;
+  int count = 0;
+  for (int i = 0; i < 50; ++i) {
+    if (readAcceleration(ax, ay, az)) {
+      restX += ax;
+      restY += ay;
+      filtZ += az;
+      count++;
+    }
+    delay(40);
+  }
+  if (count < 40) {
+    Serial.println("ERROR: Calibration failed. Will transmit STOP only.");
+    return;
+  }
+  restX /= count;
+  restY /= count;
+  filtZ /= count;
+  filtX = restX;
+  filtY = restY;
+  imuReady = true;
+  Serial.printf("Calibrated! restX=%.3f g restY=%.3f g\n", restX, restY);
+  Serial.println("Physical UP=FORWARD, DOWN=BACKWARD, LEFT=LEFT, RIGHT=RIGHT");
+}
+
+void sendCommand(Command cmd, float dx, float dy) {
+  // Serial is a local diagnostic, NOT confirmation of actual delivery.
+  if (!wirelessReady) {
+    Serial.printf("LOCAL CMD=%s (ESP-NOW not configured)\n", commandName(cmd));
+    return;
+  }
+  CommandPacket packet = { PACKET_MAGIC, PACKET_VERSION, (uint8_t)cmd, sequenceNum++ };
+  esp_err_t result = esp_now_send(receiverMac, (const uint8_t*)&packet, sizeof(packet));
+  Serial.printf("TX CMD=%s,seq=%lu,dx=%.3f,dy=%.3f,%s\n",
+                commandName(cmd), (unsigned long)packet.sequence, dx, dy,
+                result == ESP_OK ? "queued" : "send_error");
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(1300);
+  Serial.println("\n=== ESE 5190: Glove ESP-NOW Transmitter ===");
+  startWireless();
+  startIMU();
+  // The receiver remains in STOP until it receives valid messages.
+}
+
+void loop() {
+  float dx = 0, dy = 0;
+  if (imuReady) {
+    float ax, ay, az;
+    if (!readAcceleration(ax, ay, az)) {
+      activeCommand = STOP;
+      candidateCommand = STOP;
+      candidateCount = 0;
+      Serial.println("IMU I2C error -> STOP");
+    } else {
+      filtX = EMA_ALPHA * ax + (1.0f - EMA_ALPHA) * filtX;
+      filtY = EMA_ALPHA * ay + (1.0f - EMA_ALPHA) * filtY;
+      filtZ = EMA_ALPHA * az + (1.0f - EMA_ALPHA) * filtZ;
+      dx = filtX - restX;
+      dy = filtY - restY;
+      Command detected = gestureFromTilt(dx, dy, filtZ);
+      if (detected == candidateCommand) candidateCount++;
+      else { candidateCommand = detected; candidateCount = 1; }
+      if (candidateCount >= STABLE_SAMPLES) activeCommand = candidateCommand;
+    }
+  } else {
+    activeCommand = STOP;
+  }
+
+  if ((uint32_t)(millis() - lastSend) >= SEND_MS) {
+    lastSend = millis();
+    sendCommand(activeCommand, dx, dy);
+  }
+  delay(SAMPLE_MS);
+}
+
+
