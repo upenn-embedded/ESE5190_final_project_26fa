@@ -1,10 +1,25 @@
 /*
- * robot_drive.ino — 两轮差速 + 万向轮 (2 x DFRobot FIT0403)
+ * robot_drive.ino — 手套 → ESP-NOW → ESP32 接收端 → UART → STM32 → 电机
  * 板子: Nucleo-F411RE，Arduino IDE + STM32duino core
+ *
+ * 系统数据流:
+ *   手套 ESP32-S3 (LSM6DSO 倾斜) --ESP-NOW 10 字节包, 100 ms--> 机器人 ESP32-S3
+ *   机器人 ESP32-S3 --UART 115200, "F\n" "B\n" "L\n" "R\n" "S\n", 100 ms--> 本板 PA10
+ *   本板: 差速闭环控制两个 FIT0403 电机
+ *
+ * 手势 → 动作:
+ *   手套向上 = F = 前进      手套向下 = B = 后退
+ *   手套向左 = L = 原地左转  手套向右 = R = 原地右转
+ *   手套放平 / 斜向 / 断线 = S = 停止
+ *
+ * 三级安全超时:
+ *   手套 IMU 出错      -> 手套发送 STOP
+ *   ESP-NOW >400 ms 无包 -> 接收端 ESP32 发送 S
+ *   UART   >500 ms 无命令 -> 本板 LINK TIMEOUT 停车
  *
  * 功能: 编码器读数(硬件编码器模式)、PWM+DIR 电机输出、
  *       100 Hz 闭环速度控制(PI + 前馈)、差速运动学、
- *       IDLE / MANUAL / SAFETY_STOP 状态机、500 ms 通信超时停车。
+ *       IDLE / MANUAL / SAFETY_STOP / TEST 状态机。
  *
  * ---------------- 接线 ----------------
  *  驱动板: DFRobot DFR0601 双路 12A (一块驱动两个电机)
@@ -14,14 +29,20 @@
  *  左编码器 A/B  PA6 (D12) / PA7 (D11)   (TIM3)
  *  右编码器 A/B  PB6 (D10) / PB7 (CN7-21)(TIM4)
  *  编码器 3 号线 -> GND，4 号线 -> 5V
- *  ESP32 #2:  ESP32 TX -> PA10 (D2)，ESP32 RX -> PA9 (D8)，共地
+ *  机器人 ESP32: GPIO39 (TX) -> PA10 (D2)，GND -> GND (必须共地)
+ *               (PA9/D8 -> ESP32 GPIO38 可不接，单向通信)
  *  电脑:      USB 线 (ST-Link 虚拟串口) 115200
  *
- * ---------------- 串口命令 (单个字符) ----------------
+ * ---------------- 来自 ESP32 的命令 (UART1, 每行一个大写字母) ----------------
+ *  F 前进  B 后退  L 原地左转  R 原地右转  S 停止
+ *  格式错误的行按 S 处理。
+ *
+ * ---------------- 电脑 USB 调试命令 (单个字符) ----------------
  *  w 前进  s 后退  a 原地左转  d 原地右转  q 前进左弧  e 前进右弧
  *  x 或空格 停止   c 清除 SAFETY_STOP     p 开/关数据打印
  *  1 两轮正转 30%   2 两轮反转 30%   3 只转左轮   4 只转右轮   (各 2 秒，开环，轮子架空测试)
- *  每个运动命令只保持 0.5 秒，ESP32 需要以 20 Hz 重复发送当前命令。
+ *  注意: ESP32 接着时，手套的 S 心跳会在 100 ms 内覆盖键盘的 w/a/s/d。
+ *        只用键盘测试时，先拔掉 ESP32 的 TX 线或给 ESP32 断电。
  */
 
 #include <Arduino.h>
@@ -49,7 +70,9 @@ const uint32_t PWM_FREQ_HZ  = 20000;
 const float    CRUISE_V     = 0.30f;    // 前进速度 m/s，调通后再提高到 0.5
 const float    TURN_W       = 1.50f;    // 原地转向 rad/s
 const float    ARC_W        = 0.80f;    // 弧线转向 rad/s
-const uint32_t LINK_TIMEOUT_MS = 500;
+const float    TURN_SIGN    = -1.0f;    // 左右转反了就改这里 (+1 / -1)；实测左右反了，设为 -1
+const uint32_t LINK_TIMEOUT_MS = 500;   // ESP32 每 100 ms 发一次，5 次丢失才停
+const uint32_t TEST_MS         = 2000;
 const uint32_t PRINT_MS        = 100;
 
 /* ===================== 引脚 ===================== */
@@ -74,21 +97,30 @@ struct Wheel {
   volatile float ramped;   // 加速度限制后的目标
   volatile float integ;
   volatile float duty;     // -1..1
+  volatile uint16_t bad;   // 编码器方向异常计数
 };
 
-
+// motorSign 和 encSign 必须成对修改：
+// 只翻转 motorSign 不翻转 encSign，闭环会以为轮子在倒转，越加越快，冲到满速。
+// 右轮已把 motorSign 从 -1 改成 +1，所以 encSign 也一起从 -1 改成 +1。
 Wheel L = { TIM3, 0, PIN_PWM_L, PIN_INA_L, PIN_INB_L, +1, -1 };
-Wheel R = { TIM4, 0, PIN_PWM_R, PIN_INA_R, PIN_INB_R, -1, -1 };
+Wheel R = { TIM4, 0, PIN_PWM_R, PIN_INA_R, PIN_INB_R, +1, +1 };
 HardwareTimer *pwmTimer;
 HardwareTimer *ctrlTimer;
 volatile bool closedLoop = false;
+volatile char encFault = 0;     // 'L' / 'R'：检测到该轮编码器方向反了
 
 enum State { ST_IDLE, ST_MANUAL, ST_SAFETY_STOP, ST_TEST };
 const char *stateName[] = { "IDLE", "MANUAL", "SAFETY_STOP", "TEST" };
 State state = ST_IDLE;
 uint32_t lastCmdMs = 0;
+uint32_t testStartMs = 0;   // 测试计时独立于 lastCmdMs，否则 ESP 心跳会让测试永远不结束
 bool printOn = true;
 float cmdV = 0, cmdW = 0;
+
+/* ESP32 行解析 */
+char espPending = '\0';
+char lastEspCmd = '\0';
 
 /* 以后接 VL53L1X 时，在这里返回 true 表示前方障碍太近 */
 bool obstacleTooClose() { return false; }
@@ -195,6 +227,14 @@ static void wheelControl(Wheel &w)
   if (!((u >= DUTY_LIMIT && err > 0) || (u <= -DUTY_LIMIT && err < 0)))   // 抗积分饱和
     w.integ = clampf(w.integ + KI * err * DT, -0.5f, 0.5f);
   motorApply(w, ff + p + w.integ);
+
+  // 失控保护：目标往前，编码器却说往后，而且占空比已经很大，持续 0.3 s
+  // => 编码器方向 (encSign) 和电机方向 (motorSign) 不匹配，立即停车
+  if (fabsf(w.ramped) > 0.05f && w.speed * w.ramped < 0 && fabsf(w.duty) > 0.6f) {
+    if (++w.bad > 30 && !encFault) encFault = (&w == &L) ? 'L' : 'R';
+  } else {
+    w.bad = 0;
+  }
 }
 
 void controlISR()
@@ -205,7 +245,7 @@ void controlISR()
 }
 
 /* ===================== 运动接口 ===================== */
-static void resetWheel(Wheel &w) { w.integ = 0; w.target = 0; w.ramped = 0; }
+static void resetWheel(Wheel &w) { w.integ = 0; w.target = 0; w.ramped = 0; w.bad = 0; }
 
 void driveStop()
 {
@@ -227,6 +267,7 @@ void driveOpenLoop(float dl, float dr)
 // v: 前进速度 m/s，w: 转向角速度 rad/s (正 = 左转)
 void driveTwist(float v, float w)
 {
+  w *= TURN_SIGN;
   float lim = 0.9f * WHEEL_VMAX;
   float vl = clampf(v - w * TRACK_WIDTH_M / 2, -lim, lim);
   float vr = clampf(v + w * TRACK_WIDTH_M / 2, -lim, lim);
@@ -262,12 +303,65 @@ bool decodeMotion(char c)
   return false;
 }
 
-void handleCommand(char c)
+// 键盘和手套共用: 执行一个运动字符 (w/s/a/d/q/e)
+void applyMotion(char m)
+{
+  if (state == ST_SAFETY_STOP) return;
+  if (!decodeMotion(m)) return;
+  if (state != ST_MANUAL) enterState(ST_MANUAL);
+  if (obstacleTooClose() && cmdV > 0) { enterState(ST_SAFETY_STOP); return; }
+  driveTwist(cmdV, cmdW);
+}
+
+/* ---------- 来自手套 (ESP32 UART) ---------- */
+static bool espValid(char c)
+{
+  return c == 'F' || c == 'B' || c == 'L' || c == 'R' || c == 'S';
+}
+
+void handleEspCommand(char c)
+{
+  lastCmdMs = millis();
+  if (c != lastEspCmd) {                    // 只在变化时打印，避免 10 Hz 刷屏
+    Serial.print("GLOVE: "); Serial.println(c);
+    lastEspCmd = c;
+  }
+  switch (c) {
+    case 'F': applyMotion('w'); break;
+    case 'B': applyMotion('s'); break;
+    case 'L': applyMotion('a'); break;
+    case 'R': applyMotion('d'); break;
+    default:                                // 'S'
+      if (state == ST_MANUAL) enterState(ST_IDLE);   // 不清除 SAFETY_STOP，不打断键盘开环测试
+      break;
+  }
+}
+
+// 按行解析: 一个有效字母 + '\n' 才执行；乱码行一律当 S
+void pollEsp()
+{
+  while (EspSerial.available()) {
+    char c = (char)EspSerial.read();
+    if (c == '\r') continue;
+    if (c == '\n') {
+      if (espValid(espPending))      handleEspCommand(espPending);
+      else if (espPending != '\0')   handleEspCommand('S');
+      espPending = '\0';
+    } else if (espPending == '\0' && espValid(c)) {
+      espPending = c;
+    } else {
+      espPending = '?';
+    }
+  }
+}
+
+/* ---------- 来自电脑 USB (调试) ---------- */
+void handleUsbCommand(char c)
 {
   if (c == '\r' || c == '\n') return;     // 串口监视器的换行符，忽略
   c = tolower(c);
   lastCmdMs = millis();
-  if (state != ST_MANUAL) { Serial.print("RX: "); Serial.println(c); }   // 回显收到的命令，方便调试
+  if (state != ST_MANUAL) { Serial.print("RX: "); Serial.println(c); }
 
   if (c == 'p') { printOn = !printOn; return; }
   if (c == 'x' || c == ' ') { if (state != ST_SAFETY_STOP) enterState(ST_IDLE); return; }
@@ -276,17 +370,14 @@ void handleCommand(char c)
 
   if (c >= '1' && c <= '4') {
     enterState(ST_TEST);
+    testStartMs = millis();
     if      (c == '1') driveOpenLoop( 0.30f,  0.30f);   // 两轮正转
     else if (c == '2') driveOpenLoop(-0.30f, -0.30f);   // 两轮反转
     else if (c == '3') driveOpenLoop( 0.30f,  0.00f);   // 只转左轮
     else               driveOpenLoop( 0.00f,  0.30f);   // 只转右轮
     return;
   }
-  if (decodeMotion(c)) {
-    if (state != ST_MANUAL) enterState(ST_MANUAL);
-    if (obstacleTooClose() && cmdV > 0) { enterState(ST_SAFETY_STOP); return; }
-    driveTwist(cmdV, cmdW);
-  }
+  applyMotion(c);
 }
 
 void printStatus()
@@ -307,8 +398,11 @@ void printStatus()
 /* ===================== setup / loop ===================== */
 void setup()
 {
+  pinMode(LED_BUILTIN, OUTPUT);
+  digitalWrite(LED_BUILTIN, LOW);
+
   Serial.begin(115200);      // 电脑 (USB)
-  EspSerial.begin(115200);   // ESP32 #2
+  EspSerial.begin(115200);   // 机器人 ESP32
 
   pwmInit();
   encodersInit();
@@ -320,20 +414,32 @@ void setup()
   ctrlTimer->resume();
 
   Serial.println();
-  Serial.println("Diff-drive ready. w/a/s/d/q/e move, x stop, 1/2 open-loop test, p print");
+  Serial.println("Glove diff-drive ready. Glove F/B/L/R/S on PA10.");
+  Serial.println("USB debug: w/a/s/d/q/e move, x stop, 1-4 open-loop test, p print");
 }
 
 void loop()
 {
-  while (Serial.available())    handleCommand((char)Serial.read());
-  while (EspSerial.available()) handleCommand((char)EspSerial.read());
+  while (Serial.available()) handleUsbCommand((char)Serial.read());
+  pollEsp();
 
   uint32_t now = millis();
+  if (encFault) {
+    char wch = encFault;
+    enterState(ST_SAFETY_STOP);
+    encFault = 0;
+    Serial.print("ENCODER FAULT: ");
+    Serial.print(wch == 'L' ? "LEFT" : "RIGHT");
+    Serial.println(" wheel encSign is wrong. Flip its encSign (6th value), re-flash. Send 'c' to clear.");
+  }
   if (state == ST_MANUAL) {
     if (now - lastCmdMs > LINK_TIMEOUT_MS) { Serial.println("LINK TIMEOUT"); enterState(ST_IDLE); }
     else if (obstacleTooClose() && cmdV > 0) enterState(ST_SAFETY_STOP);
   }
-  if (state == ST_TEST && now - lastCmdMs > 2000) enterState(ST_IDLE);
+  if (state == ST_TEST && now - testStartMs > TEST_MS) enterState(ST_IDLE);
+
+  // LED: 运动中亮，停止灭 (沿用 STM32_UART.c 的指示)
+  digitalWrite(LED_BUILTIN, (state == ST_MANUAL || state == ST_TEST) ? HIGH : LOW);
 
   static uint32_t tPrint = 0;
   if (printOn && now - tPrint >= PRINT_MS) { tPrint = now; printStatus(); }
