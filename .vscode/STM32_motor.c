@@ -55,6 +55,23 @@
  *      (PA9/D8 -> ESP32 GPIO38 可不接，单向通信 / optional, one-way link)
  *  电脑 / PC: USB 线 (ST-Link 虚拟串口) 115200 / USB cable (ST-Link virtual COM) 115200
  *
+ *  ToF 测距 / ToF distance sensor: Adafruit VL53L4CD (I2C 地址 / address 0x29)
+ *      VIN   -> Nucleo 3V3
+ *      GND   -> Nucleo GND
+ *      SCL   -> D15 (PB8)
+ *      SDA   -> D14 (PB9)
+ *      XSHUT -> D7  (PA8)   (用于复位传感器 / used to reset the sensor)
+ *      GPIO  -> 不接 / not connected
+ *  需要安装库 / Library required: "STM32duino VL53L4CD" (Arduino 库管理器 / Library Manager)
+ *
+ * ---------------- 避障 / Obstacle avoidance ----------------
+ *  前方 < 350 mm: 禁止前进 (自动停车)，后退和原地转向仍可用。
+ *  前方 > 450 mm: 自动恢复，可以继续前进 (中间 100 mm 是滞回，防止抖动)。
+ *  传感器没数据 > 300 ms: 当作有障碍，禁止前进 (失效安全)。
+ *  Ahead < 350 mm: forward blocked (auto stop); backward and spin turns still allowed.
+ *  Ahead > 450 mm: forward allowed again (100 mm hysteresis prevents chatter).
+ *  No sensor data > 300 ms: treated as obstacle, forward blocked (fail-safe).
+ *
  * ---------------- 来自 ESP32 的命令 / Commands from ESP32 ----------------
  *  UART1，每行一个大写字母 / UART1, one uppercase letter per line
  *  F 前进 forward   B 后退 backward   L 原地左转 spin left   R 原地右转 spin right   S 停止 stop
@@ -81,6 +98,8 @@
  */
 
 #include <Arduino.h>
+#include <Wire.h>
+#include <vl53l4cd_class.h>     // STM32duino VL53L4CD 库 / library
 
 /* ===================== 需要实测修改 / Measure and adjust ===================== */
 const float WHEEL_DIAMETER_M = 0.100f;   // 驱动轮外径 / drive wheel outer diameter (m)
@@ -102,7 +121,7 @@ const float    MAX_ACCEL    = 0.8f;             // m/s^2，防止货物滑落 / 
 const float    DUTY_LIMIT   = 0.95f;            // 最大占空比 / max PWM duty
 const uint32_t PWM_FREQ_HZ  = 20000;            // PWM 频率 (超出人耳范围) / PWM frequency (inaudible)
 
-const float    CRUISE_V     = 0.30f;    // 前进速度 m/s，调通后再提高到 0.5 / cruise speed, raise to 0.5 once tuned
+const float    CRUISE_V     = 0.50f;    // 前进/后退速度 m/s (12 V 下最高约 0.57) / cruise speed (max ~0.57 at 12 V)
 const float    TURN_W       = 1.50f;    // 原地转向角速度 / in-place turn rate (rad/s)
 const float    ARC_W        = 0.80f;    // 弧线转向角速度 / arc turn rate (rad/s)
 const float    TURN_SIGN    = -1.0f;    // 左右转反了就改这里 (+1/-1)；实测左右反了，设为 -1
@@ -111,6 +130,18 @@ const uint32_t LINK_TIMEOUT_MS = 500;   // ESP32 每 100 ms 发一次，5 次丢
                                         // ESP32 sends every 100 ms; stop after ~5 missed
 const uint32_t TEST_MS         = 2000;  // 开环测试时长 / open-loop test duration
 const uint32_t PRINT_MS        = 100;   // 状态打印周期 / status print period
+
+/* ===================== ToF 避障参数 / ToF obstacle parameters ===================== */
+// 0.5 m/s 时: 传感器延迟 ~20 mm + 停车滑行，留足余量 / at 0.5 m/s: sensor latency ~20 mm + stopping, with margin
+const uint16_t STOP_MM       = 350;     // 小于此距离禁止前进 / block forward below this distance
+const uint16_t CLEAR_MM      = 450;     // 大于此距离恢复前进 / allow forward again above this distance
+const uint16_t TOF_FAR_MM    = 9999;    // 无有效目标时的距离 / distance used when no valid target
+const uint32_t TOF_STALE_MS  = 300;     // 超过此时间无数据 = 故障 / no data this long = fault
+const uint32_t TOF_RETRY_MS  = 2000;    // 初始化失败后重试间隔 / re-init interval after failure
+const uint32_t TOF_BUDGET_MS = 33;      // 每次测量时间 (10..200) / timing budget per measurement
+const bool     TOF_REQUIRED  = true;    // true: 没传感器就禁止前进 (安全)；false: 没传感器也能前进 (只用于调试)
+                                        // true: no sensor => forward blocked (safe); false: allow anyway (debug only)
+const uint32_t PIN_TOF_XSHUT = PA8;     // D7
 
 /* ===================== 引脚 / Pins ===================== */
 const uint32_t PIN_PWM_L = PA0, PIN_PWM_R = PA1;   // PWM 速度 / PWM speed
@@ -167,9 +198,75 @@ float cmdV = 0, cmdW = 0;   // 当前命令的线速度 / 角速度 / commanded 
 char espPending = '\0';     // 当前行已收到的字母 / letter received on the current line
 char lastEspCmd = '\0';     // 上一个命令 (用于只在变化时打印) / previous command (print on change only)
 
-/* 以后接 VL53L1X 时，在这里返回 true 表示前方障碍太近
- * When a VL53L1X is added, return true here if an obstacle is too close */
-bool obstacleTooClose() { return false; }
+/* ===================== ToF 测距 / ToF ranging ===================== */
+VL53L4CD tof(&Wire, PIN_TOF_XSHUT);     // Wire = D14 (SDA) / D15 (SCL)
+bool     tofOk       = false;           // 传感器已初始化 / sensor initialised
+uint16_t tofMm       = TOF_FAR_MM;      // 最新距离 / latest distance (mm)
+uint8_t  tofStatus   = 255;             // 最新测量状态 (0 = 有效) / latest range status (0 = valid)
+uint32_t tofLastMs   = 0;               // 最后一次拿到数据的时间 / time of last sample
+uint32_t tofTryMs    = 0;               // 最后一次尝试初始化的时间 / time of last init attempt
+bool     tofBlocked  = true;            // 前方是否被挡住 (上电默认挡住，直到拿到第一份数据)
+                                        // forward blocked? (blocked at power-up until first sample)
+
+// 初始化传感器，开始连续测距 / initialise sensor and start continuous ranging
+bool tofInit()
+{
+  tofTryMs = millis();
+  tof.begin();                          // 配置 XSHUT 引脚 / configure XSHUT pin
+  tof.VL53L4CD_Off();                   // XSHUT 拉低复位 / pull XSHUT low to reset
+  delay(5);
+  if (tof.InitSensor() != 0) {          // 上电并加载默认配置 / power on + load default config
+    Serial.println("TOF: VL53L4CD not found (check SDA=D14, SCL=D15, 3V3, GND)");
+    return false;
+  }
+  tof.VL53L4CD_SetRangeTiming(TOF_BUDGET_MS, 0);   // 0 = 连续模式 / continuous mode
+  tof.VL53L4CD_StartRanging();
+  tofLastMs = millis();
+  Serial.println("TOF: VL53L4CD ready");
+  return true;
+}
+
+// 非阻塞读取: 有新数据才读 / non-blocking: read only when new data is ready
+void pollTof()
+{
+  uint32_t now = millis();
+  if (!tofOk) {
+    if (now - tofTryMs >= TOF_RETRY_MS) tofOk = tofInit();
+  } else {
+    uint8_t ready = 0;
+    if (tof.VL53L4CD_CheckForDataReady(&ready) == 0 && ready) {
+      VL53L4CD_Result_t r;
+      tof.VL53L4CD_ClearInterrupt();    // 允许下一次测量 / allow next measurement
+      tof.VL53L4CD_GetResult(&r);
+      tofStatus = r.range_status;
+      // 状态 0 = 有效；其他 (太远/信号弱) 当作前方没东西
+      // status 0 = valid; anything else (too far / weak signal) = nothing ahead
+      tofMm = (r.range_status == 0) ? r.distance_mm : TOF_FAR_MM;
+      tofLastMs = now;
+    }
+  }
+
+  // 判断是否挡住 (带滞回) / decide if blocked (with hysteresis)
+  bool stale = !tofOk || (now - tofLastMs > TOF_STALE_MS);
+  bool was = tofBlocked;
+  if (stale)                tofBlocked = TOF_REQUIRED;   // 失效安全 / fail-safe
+  else if (tofMm < STOP_MM) tofBlocked = true;
+  else if (tofMm > CLEAR_MM) tofBlocked = false;
+  // 在 STOP_MM 和 CLEAR_MM 之间保持原状态 / between thresholds keep previous state
+
+  if (tofBlocked != was) {              // 只在变化时打印 / print on change only
+    if (tofBlocked) {
+      Serial.print("OBSTACLE: forward blocked, ");
+      if (stale) Serial.println("ToF no data");
+      else { Serial.print(tofMm); Serial.println(" mm"); }
+    } else {
+      Serial.print("PATH CLEAR: "); Serial.print(tofMm); Serial.println(" mm");
+    }
+  }
+}
+
+// 前方障碍太近? / obstacle too close ahead?
+bool obstacleTooClose() { return tofBlocked; }
 
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
 
@@ -371,8 +468,13 @@ void applyMotion(char m)
 {
   if (state == ST_SAFETY_STOP) return;
   if (!decodeMotion(m)) return;
+  // 前方有障碍时不执行前进 (后退、原地转向照常)
+  // Ignore forward motion when blocked (backward and spin turns still work)
+  if (obstacleTooClose() && cmdV > 0) {
+    if (state == ST_MANUAL) enterState(ST_IDLE);
+    return;
+  }
   if (state != ST_MANUAL) enterState(ST_MANUAL);
-  if (obstacleTooClose() && cmdV > 0) { enterState(ST_SAFETY_STOP); return; }
   driveTwist(cmdV, cmdW);
 }
 
@@ -431,7 +533,8 @@ void handleUsbCommand(char c)
 
   if (c == 'p') { printOn = !printOn; return; }
   if (c == 'x' || c == ' ') { if (state != ST_SAFETY_STOP) enterState(ST_IDLE); return; }
-  if (c == 'c') { if (state == ST_SAFETY_STOP && !obstacleTooClose()) enterState(ST_IDLE); return; }
+  // SAFETY_STOP 现在只用于编码器故障 / SAFETY_STOP is now only for encoder faults
+  if (c == 'c') { if (state == ST_SAFETY_STOP) enterState(ST_IDLE); return; }
   if (state == ST_SAFETY_STOP) return;
 
   // 开环测试 / open-loop tests
@@ -454,12 +557,13 @@ void printStatus()
   float lt = L.ramped, ls = L.speed, ld = L.duty; int32_t lc = L.total;
   float rt = R.ramped, rs = R.speed, rd = R.duty; int32_t rc = R.total;
   interrupts();
-  char buf[160];
+  char buf[200];
   snprintf(buf, sizeof buf,
-    "%-11s L: tgt %5d spd %5d mm/s duty %4d%% cnt %7ld | R: tgt %5d spd %5d mm/s duty %4d%% cnt %7ld",
+    "%-11s L: tgt %5d spd %5d mm/s duty %4d%% cnt %7ld | R: tgt %5d spd %5d mm/s duty %4d%% cnt %7ld | ToF %4u mm st %u%s",
     stateName[state],
     (int)(lt * 1000), (int)(ls * 1000), (int)(ld * 100), (long)lc,
-    (int)(rt * 1000), (int)(rs * 1000), (int)(rd * 100), (long)rc);
+    (int)(rt * 1000), (int)(rs * 1000), (int)(rd * 100), (long)rc,
+    (unsigned)tofMm, (unsigned)tofStatus, tofBlocked ? " BLOCKED" : "");
   Serial.println(buf);
 }
 
@@ -471,10 +575,21 @@ void setup()
 
   Serial.begin(115200);      // 电脑 (USB) / PC (USB)
   EspSerial.begin(115200);   // 机器人 ESP32 / robot ESP32
+  delay(500);                // 给串口监视器时间连上 / give Serial Monitor time to attach
+  Serial.println();
+  Serial.println("BOOT: serial OK");
 
   pwmInit();
   encodersInit();
   driveStop();
+
+  Serial.println("BOOT: motors + encoders OK");   // 启动诊断 / boot diagnostics
+  Serial.println("BOOT: starting I2C + ToF...");
+  Serial.flush();
+  Wire.begin();                         // I2C: D14 SDA / D15 SCL
+  Wire.setClock(400000);
+  tofOk = tofInit();
+  Serial.println("BOOT: ToF init returned");
 
   // TIM5 定时中断驱动 100 Hz 控制环 / TIM5 interrupt drives the 100 Hz control loop
   ctrlTimer = new HardwareTimer(TIM5);
@@ -489,6 +604,7 @@ void setup()
 
 void loop()
 {
+  pollTof();                            // 先更新距离 / update distance first
   while (Serial.available()) handleUsbCommand((char)Serial.read());
   pollEsp();
 
@@ -507,7 +623,9 @@ void loop()
   // 通信超时 / 障碍检测 / link timeout / obstacle check
   if (state == ST_MANUAL) {
     if (now - lastCmdMs > LINK_TIMEOUT_MS) { Serial.println("LINK TIMEOUT"); enterState(ST_IDLE); }
-    else if (obstacleTooClose() && cmdV > 0) enterState(ST_SAFETY_STOP);
+    // 前进途中遇到障碍 -> 停车；障碍移开后手套继续发 F 会自动恢复
+    // Obstacle while driving forward -> stop; resumes automatically once clear and glove still sends F
+    else if (obstacleTooClose() && cmdV > 0) enterState(ST_IDLE);
   }
   // 开环测试到时 / open-loop test finished
   if (state == ST_TEST && now - testStartMs > TEST_MS) enterState(ST_IDLE);
