@@ -142,8 +142,8 @@ The prototype will be operated under supervision at limited speeds and will not 
 
 | Milestone  | Functionality Achieved                                                                                                             | Distribution of Work |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| Sprint #1  | Chassis assembly, power distribution, DC-DC regulators, STM32 bring-up, motor PWM, encoders, ESP32 communication, and wearable IMU | All members          |
-| Sprint #2  | PID motor control, system integration, testing, and performance validation                                                        | All members          |
+| Sprint #1  | Power distribution, DC-DC regulators, STM32 bring-up, encoders, ESP32 communication, and wearable IMU                              | All members          |
+| Sprint #2  | Chassis assembly, motor PWM, encoders, PID motor control, system integration, testing, and performance validation                  | All members          |
 | MVP Demo   | Wireless motion control with basic chassis                                                                                         | All members          |
 | Final Demo | Refine chassis and enclose electronic componens                                                                                    | All members          |
 
