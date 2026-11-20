@@ -9,7 +9,7 @@ We developed a communication path from the wearable glove to the robot controlle
 The receiver sends a stop command if more than 400 ms pass without a valid wireless packet. The STM32 bench sketch logs received commands and uses its onboard LED to indicate movement or stop. It also defaults to stop if it receives no valid UART command for more than 250 ms.
 
 **Proof of work:** 
-<img src="images/P1.jpg" alt="Arduino IDE connection screenshot" width="500">
+<img src="Images/P1.jpg" alt="Arduino IDE connection screenshot" width="500">
 
 #### Current state of the project
 
@@ -40,8 +40,8 @@ The glove, wireless receiver, and STM32 UART bench code are ready for communicat
 
 **Evidence:** 
 
-<img src="images/HRS1.jpg" alt="Arduino IDE connection screenshot" width="500">
-<img src="images/HRS2.jpg" alt="Arduino IDE connection screenshot" width="500">
+<img src="Images/HRS1.jpg" alt="Arduino IDE connection screenshot" width="500">
+<img src="Images/HRS2.jpg" alt="Arduino IDE connection screenshot" width="500">
 
 ### 3. SRS Verification
 
@@ -55,10 +55,10 @@ The glove, wireless receiver, and STM32 UART bench code are ready for communicat
 | Left | 5 | 5 | 100% |
 | Right | 5 | 5 | 100% |
 | Backward | 5 | 5 | 100% |
-<img src="images/backward.jpg" alt="Arduino IDE connection screenshot" width="500">
-<img src="images/forward.jpg" alt="Arduino IDE connection screenshot" width="500">
-<img src="images/left.jpg" alt="Arduino IDE connection screenshot" width="500">
-<img src="images/right.jpg" alt="Arduino IDE connection screenshot" width="500">
+<img src="Images/backward.jpg" alt="Arduino IDE connection screenshot" width="500">
+<img src="Images/forward.jpg" alt="Arduino IDE connection screenshot" width="500">
+<img src="Images/left.jpg" alt="Arduino IDE connection screenshot" width="500">
+<img src="Images/right.jpg" alt="Arduino IDE connection screenshot" width="500">
 
 
 

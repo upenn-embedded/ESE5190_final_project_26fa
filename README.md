@@ -181,8 +181,8 @@ The glove, wireless receiver, and STM32 UART bench code are ready for communicat
 | Requirement outcome | PASS |
 
 **Evidence:** 
-<img src="images/HRS1.jpg" alt="Arduino IDE connection screenshot" width="500">
-<img src="images/HRS2.jpg" alt="Arduino IDE connection screenshot" width="500">
+<img src="Images/HRS1.jpg" alt="Arduino IDE connection screenshot" width="500">
+<img src="Images/HRS2.jpg" alt="Arduino IDE connection screenshot" width="500">
 
 
 ### 3. SRS Verification
@@ -197,10 +197,10 @@ The glove, wireless receiver, and STM32 UART bench code are ready for communicat
 | left | 30 | 30 | 100% |
 | right | 30 | 30 | 100% |
 
-<img src="images/backward.jpg" alt="Arduino IDE connection screenshot" width="300">
-<img src="images/forward.jpg" alt="Arduino IDE connection screenshot" width="300">
-<img src="images/left.jpg" alt="Arduino IDE connection screenshot" width="300">
-<img src="images/right.jpg" alt="Arduino IDE connection screenshot" width="300">
+<img src="Images/backward.jpg" alt="Arduino IDE connection screenshot" width="300">
+<img src="Images/forward.jpg" alt="Arduino IDE connection screenshot" width="300">
+<img src="Images/left.jpg" alt="Arduino IDE connection screenshot" width="300">
+<img src="Images/right.jpg" alt="Arduino IDE connection screenshot" width="300">
 
 
 ## Sprint Review #2
