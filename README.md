@@ -29,20 +29,46 @@ Human-Robot Interaction: Developing a wearable gesture-based control interface u
 Real-Time Motion Control: Implementing STM32-based PWM generation, encoder feedback, and closed-loop motor control.
 Integrating these subsystems provides an opportunity to explore how embedded computing, power electronics, and robotics can work together in a practical assistive device.
 
-### 3. System Block Diagram
+<!-- ### 3. System Block Diagram
 
-![System Block Diagram](<./Images/Block%20Diagram.png>)
+
+
+<img src="./Images/Block%20Diagram.png" alt="Block diagram" width="400"> -->
+
+### 3. System Block Diagram
+<img src="./Images/Block%20Diagram.png" alt="Block diagram" width="400">
 
 ### 4. Design Sketches
 
-**Top View**
+<!-- **Top View**
 
-![System Block Diagram](./Images/robot_top_view_no_sensor.png)
+<img src="./Images/robot_top_view_no_sensor.png" alt="Top view of the robot without the sensor" width="500">
+
+
+
 
 
 **Side View w/ Wearable Controller**
 
-![System Block Diagram](./Images/robot_side_view_no_sensor.png)
+<img src="./Images/robot_side_view_no_sensor.png" alt="Side view of the robot without the sensor" width="500"> -->
+
+<section style="break-inside: avoid; page-break-inside: avoid;">
+ 
+
+  <figure style="margin: 0 0 14px; text-align: center;">
+    <img src="./Images/robot_top_view_no_sensor.png"
+         alt="Top view of the robot without the sensor"
+         style="display: block; margin: 0 auto; max-width: 100%; max-height: 280px; width: auto; height: auto;">
+    <figcaption><strong>Top View</strong></figcaption>
+  </figure>
+
+  <figure style="margin: 0; text-align: center;">
+    <img src="./Images/robot_side_view_no_sensor.png"
+         alt="Side view of the robot without the sensor"
+         style="display: block; margin: 0 auto; max-width: 100%; max-height: 280px; width: auto; height: auto;">
+    <figcaption><strong>Side View with Wearable Controller</strong></figcaption>
+  </figure>
+</section>
 
 ### 5. Software Requirements Specification (SRS)
 
@@ -126,18 +152,148 @@ The prototype will be operated under supervision at limited speeds and will not 
 ## Sprint Review #1
 
 ### Last week's progress
+We developed a communication path from the wearable glove to the robot controller. The glove ESP32 reads the LSM6DSO accelerometer and classifies hand tilt as forward, backward, left, right, or stop. The robot-side ESP32 receives those commands over ESP-NOW and forwards them to the STM32 over UART.
+
+The receiver sends a stop command if more than 400 ms pass without a valid wireless packet. The STM32 bench sketch logs received commands and uses its onboard LED to indicate movement or stop. It also defaults to stop if it receives no valid UART command for more than 250 ms.
 
 ### Current state of project
+The glove, wireless receiver, and STM32 UART bench code are ready for communication testing. We are laser-cutting the chassis while we wait for the motors to arrive. Once the chassis is cut and the motors are delivered, we can assemble the robot.
+
+**Challenge or change from the original plan:** We moved the tracking feature to a stretch goal so we can prioritize robot assembly and glove-controlled driving. 
+
 
 ### Next week's plan
+| Task | Goal |
+| --- | --- |
+| Assemble the robot | Once the motors arrive and the chassis is cut, mount the motors, electronics, and power components, then secure the wiring. |
+| Control the robot with the glove | The robot moves forward, backward, left, and right in response to glove gestures and stops when the glove returns to neutral. |
+| Test and improve the robot | Verify all five commands and confirm the robot stops if the wireless link drops. Record any issues, make improvements, and retest. |
+
+### 2. HRS Verification
+
+**HRS-05.** The wireless controller shall operate over a minimum unobstructed distance of 3 m.
+
+| Measurement | Result |
+| --- | --- |
+| Measured separation | 119 feet |
+| Commands attempted | 5 |
+| Expected commands observed at the receiver | 5 |
+| Requirement outcome | PASS |
+
+**Evidence:** 
+<img src="Images/HRS1.jpg" alt="Arduino IDE connection screenshot" width="500">
+<img src="Images/HRS2.jpg" alt="Arduino IDE connection screenshot" width="500">
+
+
+### 3. SRS Verification
+**SRS-01.** The system shall recognize at least four gesture states or commands with at least 90% accuracy in controlled tests.
+
+**Method.** Calibrate the glove flat and still. Perform at least 30 trials for each of the four movement gestures, returning the glove to neutral between trials. Record the expected direction and the direction reported by the receiver for each trial.
+
+| Gesture | Trials | Correct | Accuracy |
+| --- | ---: | ---: | ---: |
+| Forward | 30 | 30 | 100% |
+| backward | 30 | 30 | 100% |
+| left | 30 | 30 | 100% |
+| right | 30 | 30 | 100% |
+
+<img src="Images/backward.jpg" alt="Arduino IDE connection screenshot" width="300">
+<img src="Images/forward.jpg" alt="Arduino IDE connection screenshot" width="300">
+<img src="Images/left.jpg" alt="Arduino IDE connection screenshot" width="300">
+<img src="Images/right.jpg" alt="Arduino IDE connection screenshot" width="300">
+
 
 ## Sprint Review #2
 
-### Last week's progress
+### 1. Planning
 
-### Current state of project
+#### Progress over the past week
 
-### Next week's plan
+During Sprint #2, we laser-cut the chassis and made the two-motor drivetrain operational. The robot moves forward, backward, left, and right successfully and reaches the target speed of 0.5 m/s. We also integrated sensors to help prevent collisions and maintain a safe distance from obstacles. We modeled the cargo container in Onshape in preparation for fabrication and mounting. The wearable glove is ready with a power bank and straps to secure it during use. 
+
+![Robot CAD assembly](Images/sprint2-robot-cad.png)
+
+*Figure 1. Current robot assembly and component layout in Onshape.*
+
+![Upper cargo container](Images/sprint2-cargo-container.png)
+
+*Figure 2. Upper cargo container design.*
+
+
+#### Current state of the project
+
+The robot can move forward, backward, left, and right using the two-motor drivetrain. The glove is ready for wearable use with a power bank and straps. The chassis has been laser-cut, and the cargo container has been modeled. We have added the collision-prevention sensors. Their operating distance, response, and reliability will be recorded during safety testing.
+
+| Subsystem | Current status |
+| --- | --- |
+| Chassis | Laser-cut |
+| Two-motor drivetrain | Working |
+| Forward, backward, left, and right movement | Demonstrated |
+| Glove controller | Ready with power bank and straps, able to control the movement of robot |
+| Collision-prevention sensors | Added for obstacle detection and safe-distance control |
+| Robot speed | Target of at least 0.5 m/s achieved |
+| Cargo container | Modeled in Onshape |
+| Cargo fabrication and installation | in progress |
+| Communication-loss stopping | in progress |
+
+**Challenges and design changes.** We selected a two-motor drivetrain to simplify mechanical integration and control. Tracking is still a stretch goal. We prioritize collision prevention and cargo transport.
+
+
+
+#### Plan for next week
+
+| Task | Expectation |
+| --- | --- |
+| Complete robot assembly | Both motors, wheels, caster, electronics, battery, and cargo container are secured, with clearance for wheel movement and access to connectors. |
+| Verify communication-loss stopping | Interrupt the wireless link and UART connection separately, record the stopping behavior, and compare the measured delay with the requirement. |
+| Test and refine the integrated robot | Record movement, carrying, and stopping tests, correct identified issues, and repeat the affected tests. |
+
+### 2. HRS Verification — HRS-01 Estimated Driving Speed
+
+**Requirement.** The robot shall independently control two DC motors and achieve a speed of at least 0.5 m/s on level ground.
+
+**Test method.** Since the robot and cargo platform have not yet been assembled, we tested the two motor-driven wheels without ground contact. We measured the wheel diameter and rotational speed, then calculated the corresponding theoretical linear speed.
+
+The estimated speed is calculated as:
+
+v = π × D × RPM ÷ 60
+
+Here, v is the estimated speed in m/s, D is the wheel diameter in meters, and RPM is the measured wheel speed in revolutions per minute.
+
+| Measurement | Left wheel | Right wheel |
+| --- | ---: | ---: |
+| Wheel diameter | 108 mm | 108 mm |
+| 10 Rotation / s | 1.55 |  1.57 |
+| Calculated linear speed | 0.526 m/s | 0.533 m/s |
+| Calculated speed ≥ 0.5 m/s | Yes | Yes |
+
+
+![Wheel rotational speed measurement](Images/sprint2-wheel-rpm.png)
+
+*Figure 5. Recorded wheel rotational speed.
+
+
+
+### 3. SRS Verification — SRS-07 Communication-Loss Stop
+
+**Requirement.** The STM32 shall disable motor commands within 500 ms of losing valid wireless communication.
+
+
+| Trial | Measured delay until motor commands are disabled | Meets 500 ms limit? |
+| --- | ---: | --- |
+| 1 | 390 ms | Yes  |
+| 2 | 400 ms | Yes  |
+| 3 | 395 ms | Yes  |
+
+**Requirement outcome:** Pass.
+
+<img src="Images/sprint2-wireless-timeout.png" alt="Arduino IDE connection screenshot" width="250">
+<img src="Images/sprint2-wireless-timeout2.png" alt="Arduino IDE connection screenshot" width="250">
+
+
+*Figure 6. FPS measurement showing time between glove controller shut off and motor stops*
+
+
 
 ## MVP Demo
 
