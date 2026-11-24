@@ -297,6 +297,51 @@ Here, v is the estimated speed in m/s, D is the wheel diameter in meters, and RP
 
 ## MVP Demo
 
+Our MVP integrates a wearable gesture controller with a mobile robot.
+The glove uses an LSM6DSO IMU and an ESP32 to recognize gestures and
+transmit commands over ESP-NOW. A second ESP32 forwards these commands
+over UART to the STM32, which controls both motors. Distance sensors
+on the front, rear, left, and right provide obstacle-distance feedback.
+
+### Testing
+
+
+## MVP Demo
+Our MVP demonstrates the control path for a gesture-controlled robot:
+the glove detects tilt gestures, transmits commands over ESP-NOW,
+and forwards them through UART to the STM32 controller.
+
+
+### Testing and Verification
+
+The following tests compare measured performance against our software
+and hardware requirements. 
+
+| ID | Test | Measurement procedure | Acceptance criterion | Measured result | Status |
+| --- | --- | --- | --- | --- | --- |
+| SRS-01 | Gesture recognition accuracy | Perform at least 30 trials for each command. Record the intended and recognized command for every trial. Calculate accuracy as correct recognitions / total trials × 100%. | ≥90% accuracy for each gesture | Forward: __%; backward: __%; left: __%; right: __%; stop: __% | Pending |
+| SRS-02 | Gesture-to-motion latency | Record the time between a gesture and the start of wheel movement using timestamped logs or video. Repeat for each movement command and report the mean and maximum delay. | Motion begins within 500 ms | Mean: __ ms; maximum: __ ms | Pending |
+| SRS-03 | Controller state transitions | Trigger IDLE, MANUAL, and SAFETY_STOP. Record the observed state and motor output for each transition. | All expected transitions occur; motors remain disabled in IDLE and SAFETY_STOP | __ / __ cases passed | Pending |
+| SRS-04 | Closed-loop wheel speed | Apply several speed setpoints to both wheels. Use encoder feedback to measure steady-state speed and calculate error relative to each setpoint. | Allowable speed error: ≤__% (to be defined) | Left error: __%; right error: __% | Pending |
+| SRS-06 | Obstacle safety in four directions | Approach an obstacle from each monitored direction. Record the distance when the safety response begins and the minimum clearance after stopping. | Safety response at the configured threshold of __ cm; minimum clearance ≥__ cm | Front: __ cm; rear: __ cm; left: __ cm; right: __ cm | Pending |
+| SRS-07 | Stop after wireless link loss | Interrupt the ESP-NOW link while the robot is moving. Measure the interval from link loss to motor disable. Repeat and record the maximum delay. | Motors disabled within 500 ms | Maximum: __ ms over __ trials | Pending |
+| HRS-01 | Travel speed and steering | Time the robot over a measured straight path and calculate speed as distance / time. Command both left and right turns and record the observed direction. | Speed ≥0.5 m/s; both steering directions work | __ m / __ s = __ m/s; steering: __ | Pending |
+| HRS-02 | Encoder readings | Rotate each wheel a known number of revolutions. Compare recorded encoder counts with the expected counts based on encoder resolution. | Both encoders register counts consistent with wheel rotation | Left: __ / __ counts; right: __ / __ counts (measured / expected) | Pending |
+| HRS-03 | Payload capacity | Secure a measured payload to the platform and perform forward, backward, and turning tests. Record payload mass and any tipping. | Carries ≥200 g without tipping | Payload: __ g; tipping: yes / no | Pending |
+| HRS-04 | Distance-sensor range | Place an obstacle at known distances from 0.3 to 1.0 m for each of the four sensors. Record sensor readings and calculate absolute error. | All four sensors detect obstacles across 0.3–1.0 m; allowable error: __ cm (to be defined) | Front/rear/left/right maximum error: __ / __ / __ / __ cm | Pending |
+| HRS-05 | Wireless operating range | Position the glove at measured distances, including 3 m. Send a known number of commands and record how many the receiver receives correctly. | Wireless control operates at ≥3 m; required reception rate: __% (to be defined) | At __ m: __ / __ commands received (__%) | Pending |
+| HRS-06 | Power regulation | Measure both supply rails during startup, idle, and motor operation. Record minimum and maximum voltage, including startup transients and ripple. | 5 V rail: 4.75–5.25 V; 3.3 V rail: 3.135–3.465 V | 5 V rail: __–__ V; 3.3 V rail: __–__ V | Pending |
+| HRS-07a | Battery runtime | Fully charge the battery and run a documented movement cycle until the system can no longer operate normally. Record elapsed time. | Runtime ≥15 minutes | __ minutes | Pending |
+| HRS-07b | Physical emergency stop | Activate the physical e-stop while the motors are running. Record whether motor power is disabled in each trial. | E-stop disables the motors on every trial | __ / __ trials passed | Pending |
+
+
+
+### Demo Materials
+
+- Demo video: [Add link]
+- Slide deck: [Add link, if used]
+
+
 ## Final Report
 
 Don't forget to make the GitHub pages public website!
