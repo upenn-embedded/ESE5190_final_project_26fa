@@ -338,8 +338,8 @@ and hardware requirements.
 
 ### Demo Materials
 
-- Demo video: [Add link]
-- Slide deck: [Add link, if used]
+- Demo video: [Watch our demo](demo.mp4)
+- Slide deck: [Open the PowerPoint](MVP_Demo.pptx)
 
 
 ## Final Report
