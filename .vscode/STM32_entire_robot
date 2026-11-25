@@ -1,197 +1,174 @@
 /*
  * robot_drive.ino
- * 手套 → ESP-NOW → ESP32 接收端 → UART → STM32 → 电机
- * Glove → ESP-NOW → ESP32 receiver → UART → STM32 → motors
+ * Glove -> ESP-NOW -> ESP32 receiver -> UART -> STM32 -> motors
  *
- * 板子 / Board: Nucleo-F411RE, Arduino IDE + STM32duino core
+ * Board: Nucleo-F411RE, Arduino IDE + STM32duino core
  *
- * ---------------- 系统数据流 / System data flow ----------------
- *   手套 ESP32-S3 (LSM6DSO 倾斜) --ESP-NOW 10 字节包, 100 ms--> 机器人 ESP32-S3
+ * ---------------- System data flow ----------------
  *   Glove ESP32-S3 (LSM6DSO tilt) --ESP-NOW 10-byte packet, 100 ms--> robot ESP32-S3
  *
- *   机器人 ESP32-S3 --UART 115200, "F\n" "B\n" "L\n" "R\n" "S\n", 100 ms--> 本板 PA10
  *   Robot ESP32-S3  --UART 115200, "F\n" "B\n" "L\n" "R\n" "S\n", 100 ms--> this board PA10
  *
- *   本板: 差速闭环控制两个 FIT0403 电机
  *   This board: closed-loop differential drive of two FIT0403 motors
  *
- * ---------------- 手势 → 动作 / Gesture → action ----------------
- *   手套向上 = F = 前进          Glove UP    = F = forward
- *   手套向下 = B = 后退          Glove DOWN  = B = backward
- *   手套向左 = L = 原地左转      Glove LEFT  = L = spin left in place
- *   手套向右 = R = 原地右转      Glove RIGHT = R = spin right in place
- *   手套放平 / 斜向 / 断线 = S = 停止
+ * ---------------- Gesture -> action ----------------
+ *   Glove UP    = F = forward
+ *   Glove DOWN  = B = backward
+ *   Glove LEFT  = L = spin left in place
+ *   Glove RIGHT = R = spin right in place
  *   Glove flat / diagonal / link lost = S = stop
  *
- * ---------------- 三级安全超时 / Three-level failsafe ----------------
- *   手套 IMU 出错          -> 手套发送 STOP
+ * ---------------- Three-level failsafe ----------------
  *   Glove IMU error        -> glove sends STOP
- *   ESP-NOW >400 ms 无包   -> 接收端 ESP32 发送 S
  *   No ESP-NOW for >400 ms -> receiver ESP32 sends S
- *   UART >500 ms 无命令    -> 本板 LINK TIMEOUT 停车
  *   No UART for >500 ms    -> this board stops (LINK TIMEOUT)
  *
- * ---------------- 功能 / Features ----------------
- *   编码器读数(硬件编码器模式)       Encoder reading (hardware encoder mode)
- *   PWM + 方向引脚电机输出           PWM + direction-pin motor output
- *   100 Hz 闭环速度控制(PI + 前馈)   100 Hz closed-loop speed control (PI + feed-forward)
- *   差速运动学                       Differential-drive kinematics
- *   IDLE / MANUAL / SAFETY_STOP / TEST 状态机   state machine
- *   编码器方向失控保护               Encoder-direction runaway protection
+ * ---------------- Features ----------------
+ *   Encoder reading (hardware encoder mode)
+ *   PWM + direction-pin motor output
+ *   100 Hz closed-loop speed control (PI + feed-forward)
+ *   Differential-drive kinematics
+ *   IDLE / MANUAL / SAFETY_STOP / TEST state machine
+ *   Encoder-direction runaway protection
  *
- * ---------------- 接线 / Wiring ----------------
- *  驱动板 / Driver: DFRobot DFR0601 双路 12A dual-channel (一块驱动两个电机 / one board, two motors)
- *  左电机 = 驱动板通道 1 / Left motor = driver channel 1:
+ * ---------------- Wiring ----------------
+ *  Driver: DFRobot DFR0601 dual-channel 12A (one board, two motors)
+ *  Left motor = driver channel 1:
  *      PWM1 <- PA0 (A0)   INA1 <- PA4 (A2)   INB1 <- PC1 (A4)
- *  右电机 = 驱动板通道 2 / Right motor = driver channel 2:
+ *  Right motor = driver channel 2:
  *      PWM2 <- PA1 (A1)   INA2 <- PB0 (A3)   INB2 <- PC0 (A5)
- *  驱动板 V <- Nucleo +3V3 (必须和 STM32 逻辑电压一致，不能接 5V)
  *  Driver V <- Nucleo +3V3 (must match STM32 logic level, NOT 5 V)
- *  驱动板 G <- Nucleo GND / Driver G <- Nucleo GND
- *  左编码器 A/B / Left encoder A/B:   PA6 (D12) / PA7 (D11)    (TIM3)
- *  右编码器 A/B / Right encoder A/B:  PB6 (D10) / PB7 (CN7-21) (TIM4)
- *  编码器 3 号线 -> GND，4 号线 -> 5V / Encoder wire 3 -> GND, wire 4 -> 5 V
- *  机器人 ESP32 / Robot ESP32: GPIO39 (TX) -> PA10 (D2)，GND -> GND (必须共地 / common ground required)
- *      (PA9/D8 -> ESP32 GPIO38 可不接，单向通信 / optional, one-way link)
- *  电脑 / PC: USB 线 (ST-Link 虚拟串口) 115200 / USB cable (ST-Link virtual COM) 115200
+ *  Driver G <- Nucleo GND
+ *  Left encoder A/B:   PA6 (D12) / PA7 (D11)    (TIM3)
+ *  Right encoder A/B:  PB6 (D10) / PB7 (CN7-21) (TIM4)
+ *  Encoder wire 3 -> GND, wire 4 -> 5 V
+ *  Robot ESP32: GPIO39 (TX) -> PA10 (D2), GND -> GND (common ground required)
+ *      (PA9/D8 -> ESP32 GPIO38 optional, one-way link)
+ *  PC: USB cable (ST-Link virtual COM) 115200
  *
- *  I2C 多路复用器 / I2C multiplexer: TCA9548A (地址 / address 0x70)
+ *  I2C multiplexer: TCA9548A (address 0x70)
  *      VIN -> Nucleo 3V3        GND -> Nucleo GND
  *      SDA -> D14 (PB9)         SCL -> D15 (PB8)
- *      A0, A1, A2 -> GND (地址 0x70 / address 0x70)
- *      RST -> 3V3 (板上有上拉可不接 / may be left open if the board has a pull-up)
+ *      A0, A1, A2 -> GND (address 0x70)
+ *      RST -> 3V3 (may be left open if the board has a pull-up)
  *
- *  4 个 ToF / Four ToF sensors: Adafruit VL53L4CD (都是地址 0x29，靠 mux 通道区分 / all at 0x29, separated by mux channel)
- *      前 FRONT -> SD0 / SC0      后 BACK  -> SD1 / SC1
- *      左 LEFT  -> SD2 / SC2      右 RIGHT -> SD3 / SC3
- *      每个传感器 / each sensor: VIN -> 3V3, GND -> GND, SDA -> SDx, SCL -> SCx
- *      XSHUT、GPIO 不接 / XSHUT and GPIO not connected
- *  需要安装库 / Library required: "STM32duino VL53L4CD" (Arduino 库管理器 / Library Manager)
+ *  Four ToF sensors: Adafruit VL53L4CD (all at 0x29, separated by mux channel)
+ *      FRONT -> SD0 / SC0      BACK  -> SD1 / SC1
+ *      LEFT  -> SD2 / SC2      RIGHT -> SD3 / SC3
+ *      each sensor: VIN -> 3V3, GND -> GND, SDA -> SDx, SCL -> SCx
+ *      XSHUT and GPIO not connected
+ *  Library required: "STM32duino VL53L4CD" (Library Manager)
  *
- * ---------------- 避障 / Obstacle avoidance ----------------
- *  前方 < 350 mm: 禁止前进          / Front < 350 mm: forward blocked
- *  后方 < 350 mm: 禁止后退          / Back  < 350 mm: backward blocked
- *  左侧 < 150 mm: 禁止左转          / Left  < 150 mm: left turns blocked
- *  右侧 < 150 mm: 禁止右转          / Right < 150 mm: right turns blocked
- *  距离回到 "恢复距离" 以上自动解除 (滞回 100 mm，防止抖动)。
+ * ---------------- Obstacle avoidance ----------------
+ *  Front < 350 mm: forward blocked
+ *  Back  < 350 mm: backward blocked
+ *  Left  < 150 mm: left turns blocked
+ *  Right < 150 mm: right turns blocked
  *  Each direction clears automatically above its clear distance (100 mm hysteresis).
- *  被挡住的只是那个方向，其他方向照常可用，方便退出死角。
  *  Only the blocked direction is disabled; the others still work, so the robot can back out.
- *  传感器没数据 > 300 ms: 当作有障碍 (失效安全)。
  *  No data from a sensor > 300 ms: that direction is treated as blocked (fail-safe).
  *
- * ---------------- 来自 ESP32 的命令 / Commands from ESP32 ----------------
- *  UART1，每行一个大写字母 / UART1, one uppercase letter per line
- *  F 前进 forward   B 后退 backward   L 原地左转 spin left   R 原地右转 spin right   S 停止 stop
- *  格式错误的行按 S 处理 / Malformed lines are treated as S
+ * ---------------- Commands from ESP32 ----------------
+ *  UART1, one uppercase letter per line
+ *  F forward   B backward   L spin left   R spin right   S stop
+ *  Malformed lines are treated as S
  *
- * ---------------- 电脑 USB 调试命令 / PC USB debug commands (single char) ----------------
- *  w 前进 forward        s 后退 backward
- *  a 原地左转 spin left  d 原地右转 spin right
- *  q 前进左弧 forward-left arc   e 前进右弧 forward-right arc
- *  x 或空格 停止 / x or space = stop
- *  c 清除 SAFETY_STOP / clear SAFETY_STOP
- *  p 开/关数据打印 / toggle status printing
- *  1 两轮正转 30% / both wheels forward 30%
- *  2 两轮反转 30% / both wheels backward 30%
- *  3 只转左轮 / left wheel only
- *  4 只转右轮 / right wheel only
- *  (1-4 各 2 秒，开环，轮子架空测试 / 2 s each, open loop, test with wheels lifted)
+ * ---------------- PC USB debug commands (single char) ----------------
+ *  w forward        s backward
+ *  a spin left      d spin right
+ *  x or space = stop
+ *  c clear SAFETY_STOP
+ *  p toggle status printing
+ *  1 both wheels forward 30%
+ *  2 both wheels backward 30%
+ *  3 left wheel only
+ *  4 right wheel only
+ *  (1-4: 2 s each, open loop, test with wheels lifted)
  *
- *  注意: ESP32 接着时，手套的 S 心跳会在 100 ms 内覆盖键盘的 w/a/s/d。
- *        只用键盘测试时，先拔掉 ESP32 的 TX 线或给 ESP32 断电。
  *  Note: with the ESP32 connected, the glove's S heartbeat overrides keyboard
  *        w/a/s/d within 100 ms. For keyboard-only testing, unplug the ESP32 TX
  *        wire or power the ESP32 off.
  */
-
+ 
 #include <Arduino.h>
 #include <Wire.h>
-#include <vl53l4cd_class.h>     // STM32duino VL53L4CD 库 / library
-
-/* ===================== 需要实测修改 / Measure and adjust ===================== */
-const float WHEEL_DIAMETER_M = 0.100f;   // 驱动轮外径 / drive wheel outer diameter (m)
-const float TRACK_WIDTH_M    = 0.200f;   // 两驱动轮接地点间距 / distance between wheel contact points (m)
-
-/* ===================== FIT0403 电机/编码器 / Motor & encoder ===================== */
-const int   ENC_COUNTS_PER_REV = 16 * 4 * 90;      // = 5760 每圈轮子计数 / counts per wheel revolution
-const float MOTOR_NOLOAD_RPM   = 122.0f;           // 12 V 空载转速 / no-load speed at 12 V
-const float M_PER_COUNT  = PI * WHEEL_DIAMETER_M / ENC_COUNTS_PER_REV;                // 每个计数的距离 / metres per count
-const float WHEEL_VMAX   = MOTOR_NOLOAD_RPM / 60.0f * PI * WHEEL_DIAMETER_M;          // 最大轮速 / max wheel speed (m/s)
-
-/* ===================== 控制参数 / Control parameters ===================== */
-const uint32_t CONTROL_HZ   = 100;              // 控制频率 / control loop rate
+#include <vl53l4cd_class.h>     // STM32duino VL53L4CD library
+ 
+/* ===================== Measure and adjust ===================== */
+const float WHEEL_DIAMETER_M = 0.100f;   // drive wheel outer diameter (m)
+const float TRACK_WIDTH_M    = 0.200f;   // distance between wheel contact points (m)
+ 
+/* ===================== Motor & encoder (FIT0403) ===================== */
+const int   ENC_COUNTS_PER_REV = 16 * 4 * 90;      // = 5760 counts per wheel revolution
+const float MOTOR_NOLOAD_RPM   = 122.0f;           // no-load speed at 12 V
+const float M_PER_COUNT  = PI * WHEEL_DIAMETER_M / ENC_COUNTS_PER_REV;                // metres per count
+const float WHEEL_VMAX   = MOTOR_NOLOAD_RPM / 60.0f * PI * WHEEL_DIAMETER_M;          // max wheel speed (m/s)
+ 
+/* ===================== Control parameters ===================== */
+const uint32_t CONTROL_HZ   = 100;              // control loop rate
 const float    DT           = 1.0f / CONTROL_HZ;
-const float    KP           = 2.0f;             // 比例增益 / proportional gain
-const float    KI           = 12.0f;            // 积分增益 / integral gain
-const float    FILTER_ALPHA = 0.4f;             // 速度低通滤波 / speed low-pass filter
-const float    MAX_ACCEL    = 0.8f;             // m/s^2，防止货物滑落 / acceleration limit, keeps cargo from sliding
-const float    DUTY_LIMIT   = 0.95f;            // 最大占空比 / max PWM duty
-const uint32_t PWM_FREQ_HZ  = 20000;            // PWM 频率 (超出人耳范围) / PWM frequency (inaudible)
-
-const float    CRUISE_V     = 0.50f;    // 前进/后退速度 m/s (12 V 下最高约 0.57) / cruise speed (max ~0.57 at 12 V)
-const float    TURN_W       = 1.50f;    // 原地转向角速度 / in-place turn rate (rad/s)
-const float    ARC_W        = 0.80f;    // 弧线转向角速度 / arc turn rate (rad/s)
-const float    TURN_SIGN    = -1.0f;    // 左右转反了就改这里 (+1/-1)；实测左右反了，设为 -1
-                                        // Flip if left/right are swapped (+1/-1); measured swapped, so -1
-const uint32_t LINK_TIMEOUT_MS = 500;   // ESP32 每 100 ms 发一次，5 次丢失才停
-                                        // ESP32 sends every 100 ms; stop after ~5 missed
-const uint32_t TEST_MS         = 2000;  // 开环测试时长 / open-loop test duration
-const uint32_t PRINT_MS        = 100;   // 状态打印周期 / status print period
-
-/* ===================== ToF 避障参数 / ToF obstacle parameters ===================== */
-enum { TOF_F = 0, TOF_B, TOF_L, TOF_R, TOF_N };   // 前 后 左 右 / front back left right
+const float    KP           = 2.0f;             // proportional gain
+const float    KI           = 12.0f;            // integral gain
+const float    FILTER_ALPHA = 0.4f;             // speed low-pass filter
+const float    MAX_ACCEL    = 0.4f;             // m/s^2, acceleration limit, keeps cargo from sliding
+const float    DUTY_LIMIT   = 0.95f;            // max PWM duty
+const uint32_t PWM_FREQ_HZ  = 20000;            // PWM frequency (inaudible)
+ 
+const float    CRUISE_V     = 0.50f;    // cruise speed (max ~0.57 at 12 V)
+const float    TURN_W       = 0.80f;    // in-place turn rate (rad/s)
+const float    TURN_SIGN    = -1.0f;    // Flip if left/right are swapped (+1/-1); measured swapped, so -1
+const uint32_t LINK_TIMEOUT_MS = 500;   // ESP32 sends every 100 ms; stop after ~5 missed
+const uint32_t TEST_MS         = 2000;  // open-loop test duration
+const uint32_t PRINT_MS        = 100;   // status print period
+ 
+/* ===================== ToF obstacle parameters ===================== */
+enum { TOF_F = 0, TOF_B, TOF_L, TOF_R, TOF_N };   // front back left right
 const char    *TOF_NAME[TOF_N] = { "FRONT", "BACK", "LEFT", "RIGHT" };
-const uint8_t  MUX_ADDR        = 0x70;            // TCA9548A 地址 (A0-A2 接地) / address (A0-A2 to GND)
-
-//                                    前F    后B    左L    右R
-const uint8_t  TOF_CH[TOF_N]       = {   0,     1,     2,     3 };   // mux 通道 / mux channel
-const bool     TOF_USE[TOF_N]      = { true,  true,  true,  true };  // 没装的方向设 false / set false if not installed
-// 前后: 0.5 m/s 时传感器延迟 ~20 mm + 停车滑行，留足余量 / front/back: latency ~20 mm + stopping at 0.5 m/s, with margin
-// 左右: 只管原地转向，车身扫过的范围小 / sides: only gate spin turns, the swept area is small
-//                                    前F    后B    左L    右R
-const uint16_t TOF_STOP_MM[TOF_N]  = {  50,    50,    50,    50 };   // 小于此距离禁止该方向 / block below this
-const uint16_t TOF_CLEAR_MM[TOF_N] = { 100,   100,   100,   100 };   // 大于此距离恢复 / clear above this
-
-const uint16_t TOF_FAR_MM    = 9999;    // 无有效目标时的距离 / distance used when no valid target
-const uint32_t TOF_STALE_MS  = 300;     // 超过此时间无数据 = 该方向挡住 / no data this long => direction blocked
-const uint32_t TOF_LOST_MS   = 1000;    // 超过此时间无数据 = 传感器掉线，重新初始化 / no data this long => re-init sensor
-const uint32_t TOF_RETRY_MS  = 2000;    // 初始化失败后重试间隔 / re-init interval after failure
-const uint32_t TOF_POLL_MS   = 5;       // 轮询间隔 / polling interval
-const uint32_t TOF_BUDGET_MS = 33;      // 每次测量时间 (10..200) / timing budget per measurement
-const uint8_t  TOF_INVALID_N = 6;       // 连续几次无效才算"没东西" (~200 ms) / invalid readings in a row before "clear"
-const bool     TOF_REQUIRED  = true;    // true: 传感器没数据就禁止该方向 (安全)；false: 不禁止 (只用于调试)
-                                        // true: no data => direction blocked (safe); false: allow anyway (debug only)
-
-/* ===================== 引脚 / Pins ===================== */
-const uint32_t PIN_PWM_L = PA0, PIN_PWM_R = PA1;   // PWM 速度 / PWM speed
-const uint32_t PIN_INA_L = PA4, PIN_INA_R = PB0;   // 方向 A / direction A
-const uint32_t PIN_INB_L = PC1, PIN_INB_R = PC0;   // 方向 B / direction B
-
-// STM32 core 3.0 起串口类叫 Uart（2.x 版本要改回 HardwareSerial）
+const uint8_t  MUX_ADDR        = 0x70;            // TCA9548A address (A0-A2 to GND)
+ 
+//                                    F      B      L      R
+const uint8_t  TOF_CH[TOF_N]       = {   0,     1,     2,     3 };   // mux channel
+const bool     TOF_USE[TOF_N]      = { true,  true,  true,  true };  // set false if not installed
+// front/back: latency ~20 mm + stopping at 0.5 m/s, with margin
+// sides: only gate spin turns, the swept area is small
+//                                    F      B      L      R
+const uint16_t TOF_STOP_MM[TOF_N]  = {  50,    50,    50,    50 };   // block below this
+const uint16_t TOF_CLEAR_MM[TOF_N] = { 100,   100,   100,   100 };   // clear above this
+ 
+const uint16_t TOF_FAR_MM    = 9999;    // distance used when no valid target
+const uint32_t TOF_STALE_MS  = 300;     // no data this long => direction blocked
+const uint32_t TOF_LOST_MS   = 1000;    // no data this long => re-init sensor
+const uint32_t TOF_RETRY_MS  = 2000;    // re-init interval after failure
+const uint32_t TOF_POLL_MS   = 5;       // polling interval
+const uint32_t TOF_BUDGET_MS = 33;      // timing budget per measurement (10..200)
+const uint8_t  TOF_INVALID_N = 6;       // invalid readings in a row before "clear" (~200 ms)
+const bool     TOF_REQUIRED  = true;    // true: no data => direction blocked (safe); false: allow anyway (debug only)
+ 
+/* ===================== Pins ===================== */
+const uint32_t PIN_PWM_L = PA0, PIN_PWM_R = PA1;   // PWM speed
+const uint32_t PIN_INA_L = PA4, PIN_INA_R = PB0;   // direction A
+const uint32_t PIN_INB_L = PC1, PIN_INB_R = PC0;   // direction B
+ 
 // From STM32 core 3.0 the serial class is Uart (use HardwareSerial on 2.x)
 Uart EspSerial(PA10, PA9);              // USART1: RX, TX
-
-/* ===================== 轮子数据 / Wheel data ===================== */
+ 
+/* ===================== Wheel data ===================== */
 struct Wheel {
-  TIM_TypeDef *enc;        // 编码器定时器 / encoder timer
-  uint32_t pwmCh;          // PWM 通道 (1..4) / PWM channel
+  TIM_TypeDef *enc;        // encoder timer
+  uint32_t pwmCh;          // PWM channel (1..4)
   uint32_t pwmPin, inaPin, inbPin;
-  int8_t motorSign;        // 轮子转反了就改成 -1/+1 / flip if wheel spins the wrong way
-  int8_t encSign;          // 往前转计数变小就改成 -1/+1 / flip if count decreases when moving forward
-  uint16_t lastCnt;        // 上次计数 / previous counter value
-  volatile int32_t total;  // 累计计数 (里程) / accumulated counts (odometry)
-  volatile float speed;    // 测得速度 m/s (滤波后) / measured speed (filtered)
-  volatile float target;   // 目标速度 / target speed
-  volatile float ramped;   // 加速度限制后的目标 / acceleration-limited target
-  volatile float integ;    // 积分项 / integral term
-  volatile float duty;     // 占空比 -1..1 / duty cycle
-  volatile uint16_t bad;   // 编码器方向异常计数 / encoder-direction fault counter
+  int8_t motorSign;        // flip if wheel spins the wrong way
+  int8_t encSign;          // flip if count decreases when moving forward
+  uint16_t lastCnt;        // previous counter value
+  volatile int32_t total;  // accumulated counts (odometry)
+  volatile float speed;    // measured speed m/s (filtered)
+  volatile float target;   // target speed
+  volatile float ramped;   // acceleration-limited target
+  volatile float integ;    // integral term
+  volatile float duty;     // duty cycle -1..1
+  volatile uint16_t bad;   // encoder-direction fault counter
 };
-
-// motorSign 和 encSign 必须成对修改：
-// 只翻转 motorSign 不翻转 encSign，闭环会以为轮子在倒转，越加越快，冲到满速。
-// 右轮已把 motorSign 从 -1 改成 +1，所以 encSign 也一起从 -1 改成 +1。
+ 
 // motorSign and encSign must be changed together:
 // flipping only motorSign makes the loop think the wheel runs backwards, so it
 // keeps adding power until full speed. The right wheel's motorSign was changed
@@ -201,39 +178,38 @@ Wheel L = { TIM3, 0, PIN_PWM_L, PIN_INA_L, PIN_INB_L, +1,       -1 };
 Wheel R = { TIM4, 0, PIN_PWM_R, PIN_INA_R, PIN_INB_R, +1,       +1 };
 HardwareTimer *pwmTimer;
 HardwareTimer *ctrlTimer;
-volatile bool closedLoop = false;   // 是否在闭环控制 / closed-loop control active
-volatile char encFault = 0;         // 'L' / 'R'：检测到该轮编码器方向反了 / that wheel's encoder direction is wrong
-
-/* 状态机 / State machine */
+volatile bool closedLoop = false;   // closed-loop control active
+volatile char encFault = 0;         // 'L' / 'R': that wheel's encoder direction is wrong
+ 
+/* State machine */
 enum State { ST_IDLE, ST_MANUAL, ST_SAFETY_STOP, ST_TEST };
 const char *stateName[] = { "IDLE", "MANUAL", "SAFETY_STOP", "TEST" };
 State state = ST_IDLE;
-uint32_t lastCmdMs = 0;     // 最后收到命令的时间 / time of last command
-uint32_t testStartMs = 0;   // 测试计时独立于 lastCmdMs，否则 ESP 心跳会让测试永远不结束
-                            // Separate test timer; otherwise the ESP heartbeat would keep the test running forever
-bool printOn = true;        // 是否打印状态 / status printing on/off
-float cmdV = 0, cmdW = 0;   // 当前命令的线速度 / 角速度 / commanded linear / angular speed
-
-/* ESP32 行解析 / ESP32 line parser */
-char espPending = '\0';     // 当前行已收到的字母 / letter received on the current line
-char lastEspCmd = '\0';     // 上一个命令 (用于只在变化时打印) / previous command (print on change only)
-
-/* ===================== ToF 测距 (经 TCA9548A) / ToF ranging (via TCA9548A) ===================== */
-// 4 个传感器地址相同 (0x29)，所以每次和某个传感器通信前，必须先把 mux 切到它的通道。
+volatile uint32_t lastLoopMs = 0;    // updated by loop()
+volatile uint32_t lastCmdMs = 0;
+uint32_t testStartMs = 0;   // Separate test timer; otherwise the ESP heartbeat would keep the test running forever
+bool printOn = true;        // status printing on/off
+float cmdV = 0, cmdW = 0;   // commanded linear / angular speed
+ 
+/* ESP32 line parser */
+char espPending = '\0';     // letter received on the current line
+char lastEspCmd = '\0';     // previous command (print on change only)
+ 
+/* ===================== ToF ranging (via TCA9548A) ===================== */
 // All four sensors share address 0x29, so the mux must be switched to a sensor's
 // channel before every transaction with that sensor.
-// XSHUT 不接 (-1)：传感器一直上电。/ XSHUT not used (-1): sensors are always powered.
+// XSHUT not used (-1): sensors are always powered.
 VL53L4CD tof0(&Wire, -1), tof1(&Wire, -1), tof2(&Wire, -1), tof3(&Wire, -1);
-
+ 
 struct Tof {
   VL53L4CD *dev;
-  bool     ok;          // 已初始化 / initialised
-  uint16_t mm;          // 最新距离 / latest distance (mm)
-  uint8_t  status;      // 最新测量状态 (0 = 有效) / latest range status (0 = valid)
-  uint32_t lastMs;      // 最后一次拿到数据的时间 / time of last sample
-  uint32_t tryMs;       // 最后一次尝试初始化的时间 / time of last init attempt
-  bool     blocked;     // 该方向是否被挡住 (上电默认挡住) / direction blocked? (blocked at power-up)
-  uint8_t  invalidRun;  // 连续无效读数次数 / consecutive invalid readings
+  bool     ok;          // initialised
+  uint16_t mm;          // latest distance (mm)
+  uint8_t  status;      // latest range status (0 = valid)
+  uint32_t lastMs;      // time of last sample
+  uint32_t tryMs;       // time of last init attempt
+  bool     blocked;     // direction blocked? (blocked at power-up)
+  uint8_t  invalidRun;  // consecutive invalid readings
 };
 Tof tofs[TOF_N] = {
   { &tof0, false, TOF_FAR_MM, 255, 0, 0, true, 0 },
@@ -241,16 +217,16 @@ Tof tofs[TOF_N] = {
   { &tof2, false, TOF_FAR_MM, 255, 0, 0, true, 0 },
   { &tof3, false, TOF_FAR_MM, 255, 0, 0, true, 0 },
 };
-
-// 切换 mux 通道 (每次都写，掉电或干扰后也能恢复) / select mux channel (always written, recovers after glitches)
+ 
+// select mux channel (always written, recovers after glitches)
 bool muxSelect(uint8_t ch)
 {
   Wire.beginTransmission(MUX_ADDR);
   Wire.write((uint8_t)(1 << ch));
   return Wire.endTransmission() == 0;
 }
-
-// 初始化一个传感器，开始连续测距 / initialise one sensor and start continuous ranging
+ 
+// initialise one sensor and start continuous ranging
 bool tofInit(uint8_t i)
 {
   Tof &t = tofs[i];
@@ -262,43 +238,42 @@ bool tofInit(uint8_t i)
     return false;
   }
   t.dev->begin();
-  if (t.dev->InitSensor() != 0) {       // 加载默认配置 / load default config
+  if (t.dev->InitSensor() != 0) {       // load default config
     Serial.println("VL53L4CD not found on this channel (check SDx/SCx wiring)");
     return false;
   }
-  t.dev->VL53L4CD_SetRangeTiming(TOF_BUDGET_MS, 0);   // 0 = 连续模式 / continuous mode
+  t.dev->VL53L4CD_SetRangeTiming(TOF_BUDGET_MS, 0);   // 0 = continuous mode
   t.dev->VL53L4CD_StartRanging();
   t.lastMs = millis();
   t.invalidRun = 0;
   Serial.println("ready");
   return true;
 }
-
-// 非阻塞读取 4 个传感器 / non-blocking read of all four sensors
+ 
+// non-blocking read of all four sensors
 void pollTof()
 {
   static uint32_t lastPoll = 0;
   uint32_t now = millis();
-
+ 
   if (now - lastPoll >= TOF_POLL_MS) {
     lastPoll = now;
     for (uint8_t i = 0; i < TOF_N; i++) {
       if (!TOF_USE[i]) continue;
       Tof &t = tofs[i];
-
-      if (!t.ok) {                      // 未就绪: 定时重试 / not ready: retry periodically
+ 
+      if (!t.ok) {                      // not ready: retry periodically
         if (millis() - t.tryMs >= TOF_RETRY_MS) t.ok = tofInit(i);
         continue;
       }
       if (!muxSelect(TOF_CH[i])) continue;
-
+ 
       uint8_t ready = 0;
       if (t.dev->VL53L4CD_CheckForDataReady(&ready) == 0 && ready) {
         VL53L4CD_Result_t r;
-        t.dev->VL53L4CD_ClearInterrupt();   // 允许下一次测量 / allow next measurement
+        t.dev->VL53L4CD_ClearInterrupt();   // allow next measurement
         t.dev->VL53L4CD_GetResult(&r);
         t.status = r.range_status;
-        // 状态 0 = 有效：直接用。其他状态 (太远/信号弱) 连续 TOF_INVALID_N 次才当作没东西。
         // Status 0 = valid: use it. Others (too far / weak) count as "nothing there" only
         // after TOF_INVALID_N in a row, so a single bad reading can't clear an obstacle.
         if (r.range_status == 0) {
@@ -309,27 +284,27 @@ void pollTof()
           t.mm = TOF_FAR_MM;
         }
         t.lastMs = millis();
-      } else if (millis() - t.lastMs > TOF_LOST_MS) {   // 长时间没数据: 掉线 / no data for long: lost
+      } else if (millis() - t.lastMs > TOF_LOST_MS) {   // no data for long: lost
         Serial.print("TOF "); Serial.print(TOF_NAME[i]); Serial.println(": lost, will re-init");
         t.ok = false;
         t.tryMs = millis();
       }
     }
   }
-
-  // 每个方向判断是否挡住 (带滞回) / decide blocked per direction (with hysteresis)
+ 
+  // decide blocked per direction (with hysteresis)
   now = millis();
   for (uint8_t i = 0; i < TOF_N; i++) {
     Tof &t = tofs[i];
     bool was = t.blocked;
     if (!TOF_USE[i]) { t.blocked = false; continue; }
     bool stale = !t.ok || (now - t.lastMs > TOF_STALE_MS);
-    if (stale)                          t.blocked = TOF_REQUIRED;   // 失效安全 / fail-safe
+    if (stale)                          t.blocked = TOF_REQUIRED;   // fail-safe
     else if (t.mm < TOF_STOP_MM[i])     t.blocked = true;
     else if (t.mm > TOF_CLEAR_MM[i])    t.blocked = false;
-    // 两个阈值之间保持原状态 / between thresholds keep previous state
-
-    if (t.blocked != was) {             // 只在变化时打印 / print on change only
+    // between thresholds keep previous state
+ 
+    if (t.blocked != was) {             // print on change only
       Serial.print(t.blocked ? "OBSTACLE " : "CLEAR ");
       Serial.print(TOF_NAME[i]); Serial.print(": ");
       if (stale) Serial.println("no data");
@@ -337,11 +312,10 @@ void pollTof()
     }
   }
 }
-
-// 这个动作会不会撞? 返回挡住它的传感器编号，-1 = 可以走
+ 
 // Would this motion hit something? Returns the blocking sensor index, -1 = OK.
-// v > 0 前进 forward, v < 0 后退 backward;
-// w > 0 左转 left, w < 0 右转 right (命令层面，TURN_SIGN 修正之前 / command level, before TURN_SIGN)
+// v > 0 forward, v < 0 backward;
+// w > 0 left, w < 0 right (command level, before TURN_SIGN)
 int8_t blockingSensor(float v, float w)
 {
   if (v > 0 && tofs[TOF_F].blocked) return TOF_F;
@@ -350,36 +324,34 @@ int8_t blockingSensor(float v, float w)
   if (w < 0 && tofs[TOF_R].blocked) return TOF_R;
   return -1;
 }
-
+ 
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
-
-/* ===================== 编码器: TIM3/TIM4 硬件正交解码 =====================
- * ===================== Encoders: TIM3/TIM4 hardware quadrature decoding ===================== */
+ 
+/* ===================== Encoders: TIM3/TIM4 hardware quadrature decoding ===================== */
 static void encoderPinInit(GPIO_TypeDef *port, uint16_t pins, uint8_t af)
 {
   GPIO_InitTypeDef g = {0};
   g.Pin = pins;
-  g.Mode = GPIO_MODE_AF_PP;      // 复用功能 / alternate function
-  g.Pull = GPIO_PULLUP;          // 上拉 / pull-up
+  g.Mode = GPIO_MODE_AF_PP;      // alternate function
+  g.Pull = GPIO_PULLUP;          // pull-up
   g.Speed = GPIO_SPEED_FREQ_LOW;
   g.Alternate = af;
   HAL_GPIO_Init(port, &g);
 }
-
+ 
 static void encoderTimerInit(TIM_TypeDef *t)
 {
   t->CR1   = 0;
   t->PSC   = 0;
   t->ARR   = 0xFFFF;
-  t->CCMR1 = (1 << 0) | (6 << 4)      // CC1 = TI1 输入，滤波 6 / TI1 input, filter 6
-           | (1 << 8) | (6 << 12);    // CC2 = TI2 输入，滤波 6 / TI2 input, filter 6
+  t->CCMR1 = (1 << 0) | (6 << 4)      // CC1 = TI1 input, filter 6
+           | (1 << 8) | (6 << 12);    // CC2 = TI2 input, filter 6
   t->CCER  = TIM_CCER_CC1E | TIM_CCER_CC2E;
-  t->SMCR  = 3;                       // 编码器模式 3：A、B 两相上下沿都计数 (x4)
-                                      // Encoder mode 3: count both edges of A and B (x4)
+  t->SMCR  = 3;                       // Encoder mode 3: count both edges of A and B (x4)
   t->CNT   = 0;
-  t->CR1   = TIM_CR1_CEN;             // 启动定时器 / start timer
+  t->CR1   = TIM_CR1_CEN;             // start timer
 }
-
+ 
 static void encodersInit()
 {
   __HAL_RCC_GPIOA_CLK_ENABLE();
@@ -393,32 +365,31 @@ static void encodersInit()
   L.lastCnt = TIM3->CNT;
   R.lastCnt = TIM4->CNT;
 }
-
-// 读取编码器增量并计算速度 / read encoder delta and compute speed
+ 
+// read encoder delta and compute speed
 static void encoderRead(Wheel &w)
 {
   uint16_t cnt = w.enc->CNT;
-  int16_t d = (int16_t)(cnt - w.lastCnt);   // 自动处理 16 位溢出 / handles 16-bit wrap-around
+  int16_t d = (int16_t)(cnt - w.lastCnt);   // handles 16-bit wrap-around
   w.lastCnt = cnt;
   int32_t delta = (int32_t)d * w.encSign;
   w.total += delta;
   float v = delta * M_PER_COUNT / DT;
-  w.speed += FILTER_ALPHA * (v - w.speed);  // 低通滤波 / low-pass filter
+  w.speed += FILTER_ALPHA * (v - w.speed);  // low-pass filter
 }
-
-/* ===================== 电机输出 / Motor output ===================== */
+ 
+/* ===================== Motor output ===================== */
 static void motorApply(Wheel &w, float duty)
 {
   duty = clampf(duty, -DUTY_LIMIT, DUTY_LIMIT);
   w.duty = duty;
   float d = duty * w.motorSign;
-  // DFR0601: INA=1 INB=0 正转，INA=0 INB=1 反转，PWM 决定速度
   // DFR0601: INA=1 INB=0 forward, INA=0 INB=1 reverse, PWM sets speed
   digitalWrite(w.inaPin, d >= 0 ? HIGH : LOW);
   digitalWrite(w.inbPin, d >= 0 ? LOW : HIGH);
   pwmTimer->setCaptureCompare(w.pwmCh, (uint32_t)(fabsf(d) * 4095.0f), RESOLUTION_12B_COMPARE_FORMAT);
 }
-
+ 
 static void pwmInit()
 {
   PinName pL = digitalPinToPinName(PIN_PWM_L);
@@ -426,7 +397,7 @@ static void pwmInit()
   TIM_TypeDef *inst = (TIM_TypeDef *)pinmap_peripheral(pL, PinMap_PWM);   // PA0/PA1 -> TIM2
   L.pwmCh = STM_PIN_CHANNEL(pinmap_function(pL, PinMap_PWM));
   R.pwmCh = STM_PIN_CHANNEL(pinmap_function(pR, PinMap_PWM));
-
+ 
   pwmTimer = new HardwareTimer(inst);
   pwmTimer->setMode(L.pwmCh, TIMER_OUTPUT_COMPARE_PWM1, PIN_PWM_L);
   pwmTimer->setMode(R.pwmCh, TIMER_OUTPUT_COMPARE_PWM1, PIN_PWM_R);
@@ -434,36 +405,33 @@ static void pwmInit()
   pwmTimer->setCaptureCompare(L.pwmCh, 0, RESOLUTION_12B_COMPARE_FORMAT);
   pwmTimer->setCaptureCompare(R.pwmCh, 0, RESOLUTION_12B_COMPARE_FORMAT);
   pwmTimer->resume();
-
-  // 方向引脚初始为低 (电机停) / direction pins start LOW (motors off)
+ 
+  // direction pins start LOW (motors off)
   const uint32_t dirPins[] = { PIN_INA_L, PIN_INB_L, PIN_INA_R, PIN_INB_R };
   for (uint32_t p : dirPins) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
 }
-
-/* ===================== 速度闭环 (在 TIM5 中断里 100 Hz 运行) =====================
- * ===================== Speed loop (runs at 100 Hz in the TIM5 interrupt) ===================== */
+ 
+/* ===================== Speed loop (runs at 100 Hz in the TIM5 interrupt) ===================== */
 static void wheelControl(Wheel &w)
 {
-  // 加速度限制 / acceleration limiting
+  // acceleration limiting
   float step = MAX_ACCEL * DT;
   w.ramped += clampf(w.target - w.ramped, -step, step);
-
+ 
   if (w.target == 0 && fabsf(w.ramped) < 1e-3f && fabsf(w.speed) < 0.02f) {
     w.integ = 0;
-    motorApply(w, 0);           // 停住时松开电机 / release motor when stopped
+    motorApply(w, 0);           // release motor when stopped
     return;
   }
   float err = w.ramped - w.speed;
-  float ff  = w.ramped / WHEEL_VMAX;    // 前馈 / feed-forward
-  float p   = KP * err;                 // 比例 / proportional
+  float ff  = w.ramped / WHEEL_VMAX;    // feed-forward
+  float p   = KP * err;                 // proportional
   float u   = ff + p + w.integ;
-  // 抗积分饱和: 输出已饱和时不再累积 / anti-windup: stop integrating when saturated
+  // anti-windup: stop integrating when saturated
   if (!((u >= DUTY_LIMIT && err > 0) || (u <= -DUTY_LIMIT && err < 0)))
     w.integ = clampf(w.integ + KI * err * DT, -0.5f, 0.5f);
   motorApply(w, ff + p + w.integ);
-
-  // 失控保护：目标往前，编码器却说往后，而且占空比已经很大，持续 0.3 s
-  // => 编码器方向 (encSign) 和电机方向 (motorSign) 不匹配，立即停车
+ 
   // Runaway protection: target is one way, encoder says the other, duty is high,
   // for 0.3 s => encSign and motorSign don't match; stop immediately.
   if (fabsf(w.ramped) > 0.05f && w.speed * w.ramped < 0 && fabsf(w.duty) > 0.6f) {
@@ -472,19 +440,24 @@ static void wheelControl(Wheel &w)
     w.bad = 0;
   }
 }
-
-// 定时器中断: 读编码器 + 闭环 / timer ISR: read encoders + run loop
+ 
+// timer ISR: read encoders + run loop
 void controlISR()
 {
   encoderRead(L);
   encoderRead(R);
+  if (millis() - lastLoopMs > 200) {          // main loop is hung
+    closedLoop = false;
+    motorApply(L, 0); motorApply(R, 0);
+    return;
+  }
   if (closedLoop) { wheelControl(L); wheelControl(R); }
 }
-
-/* ===================== 运动接口 / Motion API ===================== */
+ 
+/* ===================== Motion API ===================== */
 static void resetWheel(Wheel &w) { w.integ = 0; w.target = 0; w.ramped = 0; w.bad = 0; }
-
-// 立即停车 / stop immediately
+ 
+// stop immediately
 void driveStop()
 {
   noInterrupts();
@@ -493,8 +466,8 @@ void driveStop()
   motorApply(L, 0); motorApply(R, 0);
   interrupts();
 }
-
-// 开环直接给占空比 (测试用) / open-loop direct duty (for testing)
+ 
+// open-loop direct duty (for testing)
 void driveOpenLoop(float dl, float dr)
 {
   noInterrupts();
@@ -502,61 +475,56 @@ void driveOpenLoop(float dl, float dr)
   motorApply(L, dl); motorApply(R, dr);
   interrupts();
 }
-
-// v: 前进速度 m/s，w: 转向角速度 rad/s (正 = 左转)
+ 
 // v: forward speed (m/s), w: turn rate (rad/s, positive = left)
 void driveTwist(float v, float w)
 {
-  w *= TURN_SIGN;                       // 修正左右方向 / correct left/right direction
+  w *= TURN_SIGN;                       // correct left/right direction
   float lim = 0.9f * WHEEL_VMAX;
-  // 差速运动学 / differential-drive kinematics
+  // differential-drive kinematics
   float vl = clampf(v - w * TRACK_WIDTH_M / 2, -lim, lim);
   float vr = clampf(v + w * TRACK_WIDTH_M / 2, -lim, lim);
   noInterrupts();
   if (!closedLoop) {
     resetWheel(L); resetWheel(R);
-    L.ramped = L.speed; R.ramped = R.speed;   // 无冲击切换 / bumpless transfer
+    L.ramped = L.speed; R.ramped = R.speed;   // bumpless transfer
     closedLoop = true;
   }
   L.target = vl; R.target = vr;
   interrupts();
 }
-
-/* ===================== 状态机 / State machine ===================== */
+ 
+/* ===================== State machine ===================== */
 void enterState(State s)
 {
   if (s == state) return;
   state = s;
-  if (s != ST_MANUAL) { cmdV = cmdW = 0; driveStop(); }   // 离开 MANUAL 就停车 / stop when leaving MANUAL
+  if (s != ST_MANUAL) { cmdV = cmdW = 0; driveStop(); }   // stop when leaving MANUAL
   Serial.print("STATE -> "); Serial.println(stateName[s]);
 }
-
-// 运动字符 -> 线速度/角速度 / motion char -> linear/angular speed
+ 
+// motion char -> linear/angular speed
 bool decodeMotion(char c)
 {
   switch (c) {
-    case 'w': cmdV =  CRUISE_V; cmdW = 0;       return true;   // 前进 / forward
-    case 's': cmdV = -CRUISE_V; cmdW = 0;       return true;   // 后退 / backward
-    case 'a': cmdV = 0;         cmdW =  TURN_W; return true;   // 原地左转 / spin left
-    case 'd': cmdV = 0;         cmdW = -TURN_W; return true;   // 原地右转 / spin right
-    case 'q': cmdV =  CRUISE_V; cmdW =  ARC_W;  return true;   // 前进左弧 / forward-left arc
-    case 'e': cmdV =  CRUISE_V; cmdW = -ARC_W;  return true;   // 前进右弧 / forward-right arc
+    case 'w': cmdV =  CRUISE_V; cmdW = 0;       return true;   // forward
+    case 's': cmdV = -CRUISE_V; cmdW = 0;       return true;   // backward
+    case 'a': cmdV = 0;         cmdW =  TURN_W; return true;   // spin left
+    case 'd': cmdV = 0;         cmdW = -TURN_W; return true;   // spin right
   }
   return false;
 }
-
-// 键盘和手套共用: 执行一个运动字符 (w/s/a/d/q/e)
-// Shared by keyboard and glove: execute one motion char (w/s/a/d/q/e)
+ 
+// Shared by keyboard and glove: execute one motion char (w/s/a/d)
 void applyMotion(char m)
 {
   if (state == ST_SAFETY_STOP) return;
   if (!decodeMotion(m)) return;
-  // 被挡住的方向不执行，其他方向照常 (方便退出死角)
   // Refuse a blocked direction; other directions still work (to escape tight spots)
   static int8_t lastReported = -1;
   int8_t b = blockingSensor(cmdV, cmdW);
   if (b >= 0) {
-    if (b != lastReported) {            // 同一原因只打印一次 / print once per cause
+    if (b != lastReported) {            // print once per cause
       Serial.print("MOVE REFUSED: "); Serial.print(TOF_NAME[b]); Serial.println(" blocked");
       lastReported = b;
     }
@@ -567,34 +535,32 @@ void applyMotion(char m)
   if (state != ST_MANUAL) enterState(ST_MANUAL);
   driveTwist(cmdV, cmdW);
 }
-
-/* ---------- 来自手套 (ESP32 UART) / From the glove (ESP32 UART) ---------- */
+ 
+/* ---------- From the glove (ESP32 UART) ---------- */
 static bool espValid(char c)
 {
   return c == 'F' || c == 'B' || c == 'L' || c == 'R' || c == 'S';
 }
-
+ 
 void handleEspCommand(char c)
 {
   lastCmdMs = millis();
-  if (c != lastEspCmd) {                    // 只在变化时打印，避免 10 Hz 刷屏 / print on change only
+  if (c != lastEspCmd) {                    // print on change only, avoids 10 Hz spam
     Serial.print("GLOVE: "); Serial.println(c);
     lastEspCmd = c;
   }
   switch (c) {
-    case 'F': applyMotion('w'); break;      // 前进 / forward
-    case 'B': applyMotion('s'); break;      // 后退 / backward
-    case 'L': applyMotion('a'); break;      // 左转 / left
-    case 'R': applyMotion('d'); break;      // 右转 / right
-    default:                                // 'S' 停止 / stop
-      // 不清除 SAFETY_STOP，不打断键盘开环测试
+    case 'F': applyMotion('w'); break;      // forward
+    case 'B': applyMotion('s'); break;      // backward
+    case 'L': applyMotion('a'); break;      // left
+    case 'R': applyMotion('d'); break;      // right
+    default:                                // 'S' stop
       // Does not clear SAFETY_STOP and does not interrupt keyboard open-loop tests
       if (state == ST_MANUAL) enterState(ST_IDLE);
       break;
   }
 }
-
-// 按行解析: 一个有效字母 + '\n' 才执行；乱码行一律当 S
+ 
 // Line parser: execute only one valid letter + '\n'; garbage lines count as S
 void pollEsp()
 {
@@ -608,46 +574,46 @@ void pollEsp()
     } else if (espPending == '\0' && espValid(c)) {
       espPending = c;
     } else {
-      espPending = '?';                     // 标记为无效行 / mark line invalid
+      espPending = '?';                     // mark line invalid
     }
   }
 }
-
-/* ---------- 来自电脑 USB (调试) / From PC USB (debug) ---------- */
+ 
+/* ---------- From PC USB (debug) ---------- */
 void handleUsbCommand(char c)
 {
-  if (c == '\r' || c == '\n') return;     // 串口监视器的换行符，忽略 / ignore Serial Monitor line endings
+  if (c == '\r' || c == '\n') return;     // ignore Serial Monitor line endings
   c = tolower(c);
   lastCmdMs = millis();
   if (state != ST_MANUAL) { Serial.print("RX: "); Serial.println(c); }
-
+ 
   if (c == 'p') { printOn = !printOn; return; }
   if (c == 'x' || c == ' ') { if (state != ST_SAFETY_STOP) enterState(ST_IDLE); return; }
-  // SAFETY_STOP 现在只用于编码器故障 / SAFETY_STOP is now only for encoder faults
+  // SAFETY_STOP is only used for encoder faults
   if (c == 'c') { if (state == ST_SAFETY_STOP) enterState(ST_IDLE); return; }
   if (state == ST_SAFETY_STOP) return;
-
-  // 开环测试 / open-loop tests
+ 
+  // open-loop tests
   if (c >= '1' && c <= '4') {
     enterState(ST_TEST);
     testStartMs = millis();
-    if      (c == '1') driveOpenLoop( 0.30f,  0.30f);   // 两轮正转 / both forward
-    else if (c == '2') driveOpenLoop(-0.30f, -0.30f);   // 两轮反转 / both backward
-    else if (c == '3') driveOpenLoop( 0.30f,  0.00f);   // 只转左轮 / left only
-    else               driveOpenLoop( 0.00f,  0.30f);   // 只转右轮 / right only
+    if      (c == '1') driveOpenLoop( 0.30f,  0.30f);   // both forward
+    else if (c == '2') driveOpenLoop(-0.30f, -0.30f);   // both backward
+    else if (c == '3') driveOpenLoop( 0.30f,  0.00f);   // left only
+    else               driveOpenLoop( 0.00f,  0.30f);   // right only
     return;
   }
   applyMotion(c);
 }
-
-// 打印两轮目标、速度、占空比、计数 / print target, speed, duty, counts for both wheels
+ 
+// print target, speed, duty, counts for both wheels
 void printStatus()
 {
   noInterrupts();
   float lt = L.ramped, ls = L.speed, ld = L.duty; int32_t lc = L.total;
   float rt = R.ramped, rs = R.speed, rd = R.duty; int32_t rc = R.total;
   interrupts();
-  // ToF: 4 个方向的距离，* = 该方向被挡住 / distance per direction, * = blocked
+  // ToF: distance per direction, * = blocked
   char buf[240];
   snprintf(buf, sizeof buf,
     "%-11s L: tgt %5d spd %5d mm/s duty %4d%% cnt %7ld | R: tgt %5d spd %5d mm/s duty %4d%% cnt %7ld"
@@ -661,52 +627,54 @@ void printStatus()
     (unsigned)tofs[TOF_R].mm, tofs[TOF_R].blocked ? '*' : ' ');
   Serial.println(buf);
 }
-
+ 
 /* ===================== setup / loop ===================== */
 void setup()
 {
   pinMode(LED_BUILTIN, OUTPUT);
   digitalWrite(LED_BUILTIN, LOW);
-
-  Serial.begin(115200);      // 电脑 (USB) / PC (USB)
-  EspSerial.begin(115200);   // 机器人 ESP32 / robot ESP32
-  delay(500);                // 给串口监视器时间连上 / give Serial Monitor time to attach
+ 
+  Serial.begin(115200);      // PC (USB)
+  EspSerial.begin(115200);   // robot ESP32
+  delay(500);                // give Serial Monitor time to attach
   Serial.println();
   Serial.println("BOOT: serial OK");
-
+ 
   pwmInit();
   encodersInit();
   driveStop();
-
-  Serial.println("BOOT: motors + encoders OK");   // 启动诊断 / boot diagnostics
+ 
+  Serial.println("BOOT: motors + encoders OK");   // boot diagnostics
   Serial.println("BOOT: starting I2C + ToF...");
   Serial.flush();
   Wire.begin();                         // I2C: D14 SDA / D15 SCL
   Wire.setClock(400000);
-  for (uint8_t i = 0; i < TOF_N; i++)   // 逐个初始化 4 个传感器 / init the four sensors one by one
+  for (uint8_t i = 0; i < TOF_N; i++)   // init the four sensors one by one
     if (TOF_USE[i]) tofs[i].ok = tofInit(i);
   Serial.println("BOOT: ToF init returned");
-
-  // TIM5 定时中断驱动 100 Hz 控制环 / TIM5 interrupt drives the 100 Hz control loop
+ 
+  lastLoopMs = millis();
+  // TIM5 interrupt drives the 100 Hz control loop
   ctrlTimer = new HardwareTimer(TIM5);
   ctrlTimer->setOverflow(CONTROL_HZ, HERTZ_FORMAT);
   ctrlTimer->attachInterrupt(controlISR);
   ctrlTimer->resume();
-
+ 
   Serial.println();
   Serial.println("Glove diff-drive ready. Glove F/B/L/R/S on PA10.");
-  Serial.println("USB debug: w/a/s/d/q/e move, x stop, 1-4 open-loop test, p print");
+  Serial.println("USB debug: w/a/s/d move, x stop, 1-4 open-loop test, p print");
 }
-
+ 
 void loop()
 {
-  pollTof();                            // 先更新距离 / update distance first
+  lastLoopMs = millis();    // feed the deadman
+  pollTof();                // update distance
   while (Serial.available()) handleUsbCommand((char)Serial.read());
   pollEsp();
-
+ 
   uint32_t now = millis();
-
-  // 编码器方向故障 -> 安全停车 / encoder-direction fault -> safety stop
+ 
+  // encoder-direction fault -> safety stop
   if (encFault) {
     char wch = encFault;
     enterState(ST_SAFETY_STOP);
@@ -715,21 +683,21 @@ void loop()
     Serial.print(wch == 'L' ? "LEFT" : "RIGHT");
     Serial.println(" wheel encSign is wrong. Flip its encSign (6th value), re-flash. Send 'c' to clear.");
   }
-
-  // 通信超时 / 障碍检测 / link timeout / obstacle check
+ 
+  // link timeout / obstacle check
   if (state == ST_MANUAL) {
     if (now - lastCmdMs > LINK_TIMEOUT_MS) { Serial.println("LINK TIMEOUT"); enterState(ST_IDLE); }
-    // 运动方向出现障碍 -> 停车；障碍移开后手套继续发同一命令会自动恢复
     // Obstacle in the direction of motion -> stop; resumes automatically once clear
     else if (blockingSensor(cmdV, cmdW) >= 0) enterState(ST_IDLE);
   }
-  // 开环测试到时 / open-loop test finished
+  // open-loop test finished
   if (state == ST_TEST && now - testStartMs > TEST_MS) enterState(ST_IDLE);
-
-  // LED: 运动中亮，停止灭 / LED on while moving, off when stopped
+ 
+  // LED on while moving, off when stopped
   digitalWrite(LED_BUILTIN, (state == ST_MANUAL || state == ST_TEST) ? HIGH : LOW);
-
-  // 定时打印状态 / periodic status print
+ 
+  // periodic status print
   static uint32_t tPrint = 0;
   if (printOn && now - tPrint >= PRINT_MS) { tPrint = now; printStatus(); }
 }
+ 
