@@ -69,12 +69,12 @@
  *  需要安装库 / Library required: "STM32duino VL53L4CD" (Arduino 库管理器 / Library Manager)
  *
  * ---------------- 避障 / Obstacle avoidance ----------------
- *  前方 < 350 mm: 禁止前进          / Front < 350 mm: forward blocked
- *  后方 < 350 mm: 禁止后退          / Back  < 350 mm: backward blocked
- *  左侧 < 150 mm: 禁止左转          / Left  < 150 mm: left turns blocked
- *  右侧 < 150 mm: 禁止右转          / Right < 150 mm: right turns blocked
- *  距离回到 "恢复距离" 以上自动解除 (滞回 100 mm，防止抖动)。
- *  Each direction clears automatically above its clear distance (100 mm hysteresis).
+ *  前方 < 150 mm: 禁止前进          / Front < 150 mm: forward blocked
+ *  后方 < 150 mm: 禁止后退          / Back  < 150 mm: backward blocked
+ *  左侧 <  50 mm: 禁止左转          / Left  <  50 mm: left turns blocked
+ *  右侧 <  50 mm: 禁止右转          / Right <  50 mm: right turns blocked
+ *  距离回到 "恢复距离" 以上自动解除 (前后 200 mm，左右 100 mm，防止抖动)。
+ *  Each direction clears automatically above its clear distance (F/B 200 mm, L/R 100 mm).
  *  被挡住的只是那个方向，其他方向照常可用，方便退出死角。
  *  Only the blocked direction is disabled; the others still work, so the robot can back out.
  *  传感器没数据 > 300 ms: 当作有障碍 (失效安全)。
@@ -138,6 +138,9 @@ const uint32_t LINK_TIMEOUT_MS = 500;   // ESP32 每 100 ms 发一次，5 次丢
                                         // ESP32 sends every 100 ms; stop after ~5 missed
 const uint32_t TEST_MS         = 2000;  // 开环测试时长 / open-loop test duration
 const uint32_t PRINT_MS        = 100;   // 状态打印周期 / status print period
+// 编码器方向失控保护 (触发后进入 SAFETY_STOP)。调试期间先关掉，编码器确认正常后改回 true。
+// Encoder-direction runaway protection (enters SAFETY_STOP). Off while debugging.
+const bool     ENC_FAULT_CHECK = false;
 
 /* ===================== ToF 避障参数 / ToF obstacle parameters ===================== */
 enum { TOF_F = 0, TOF_B, TOF_L, TOF_R, TOF_N };   // 前 后 左 右 / front back left right
@@ -150,8 +153,8 @@ const bool     TOF_USE[TOF_N]      = { true,  true,  true,  true };  // 没装�
 // 前后: 0.5 m/s 时传感器延迟 ~20 mm + 停车滑行，留足余量 / front/back: latency ~20 mm + stopping at 0.5 m/s, with margin
 // 左右: 只管原地转向，车身扫过的范围小 / sides: only gate spin turns, the swept area is small
 //                                    前F    后B    左L    右R
-const uint16_t TOF_STOP_MM[TOF_N]  = {  50,    50,    50,    50 };   // 小于此距离禁止该方向 / block below this
-const uint16_t TOF_CLEAR_MM[TOF_N] = { 100,   100,   100,   100 };   // 大于此距离恢复 / clear above this
+const uint16_t TOF_STOP_MM[TOF_N]  = { 150,   150,    50,    50 };   // 小于此距离禁止该方向 / block below this
+const uint16_t TOF_CLEAR_MM[TOF_N] = { 200,   200,   100,   100 };   // 大于此距离恢复 / clear above this
 
 const uint16_t TOF_FAR_MM    = 9999;    // 无有效目标时的距离 / distance used when no valid target
 const uint32_t TOF_STALE_MS  = 300;     // 超过此时间无数据 = 该方向挡住 / no data this long => direction blocked
@@ -160,7 +163,7 @@ const uint32_t TOF_RETRY_MS  = 2000;    // 初始化失败后重试间隔 / re-i
 const uint32_t TOF_POLL_MS   = 5;       // 轮询间隔 / polling interval
 const uint32_t TOF_BUDGET_MS = 33;      // 每次测量时间 (10..200) / timing budget per measurement
 const uint8_t  TOF_INVALID_N = 6;       // 连续几次无效才算"没东西" (~200 ms) / invalid readings in a row before "clear"
-const bool     TOF_REQUIRED  = true;    // true: 传感器没数据就禁止该方向 (安全)；false: 不禁止 (只用于调试)
+const bool     TOF_REQUIRED  = true;     // true: 传感器没数据就禁止该方向 (安全)；false: 不禁止 (只用于调试)
                                         // true: no data => direction blocked (safe); false: allow anyway (debug only)
 
 /* ===================== 引脚 / Pins ===================== */
@@ -466,7 +469,8 @@ static void wheelControl(Wheel &w)
   // => 编码器方向 (encSign) 和电机方向 (motorSign) 不匹配，立即停车
   // Runaway protection: target is one way, encoder says the other, duty is high,
   // for 0.3 s => encSign and motorSign don't match; stop immediately.
-  if (fabsf(w.ramped) > 0.05f && w.speed * w.ramped < 0 && fabsf(w.duty) > 0.6f) {
+  if (ENC_FAULT_CHECK &&
+      fabsf(w.ramped) > 0.05f && w.speed * w.ramped < 0 && fabsf(w.duty) > 0.6f) {
     if (++w.bad > 30 && !encFault) encFault = (&w == &L) ? 'L' : 'R';
   } else {
     w.bad = 0;
@@ -696,6 +700,8 @@ void setup()
   Serial.println();
   Serial.println("Glove diff-drive ready. Glove F/B/L/R/S on PA10.");
   Serial.println("USB debug: w/a/s/d/q/e move, x stop, 1-4 open-loop test, p print");
+  if (!ENC_FAULT_CHECK) Serial.println("WARNING: encoder fault check OFF (no SAFETY_STOP)");
+  if (!TOF_REQUIRED)    Serial.println("WARNING: TOF_REQUIRED=false (lost sensor does not block)");
 }
 
 void loop()
