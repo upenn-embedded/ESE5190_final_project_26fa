@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="description"
+      content="A wearable gesture-controlled robot project for ESE 5190."
+    />
+    <title>System Diagram | Gesture-Controlled Robot</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <p class="eyebrow">ESE 5190 · FINAL PROJECT</p>
+      <h1>Gesture-Controlled Robot</h1>
+      <p>Team 15 - Atlas</p>
+      <p>Xinyi Gong · Kevin Zhao · Zikang Li</p>
+    </header>
+    <main>
+      <a class="back" href="index.html">Back to home</a>
+      <section>
+        <h2>System Diagram</h2>
+        <p>
+          The following architecture reflects the project's proposed
+          communication path. Update the blocks to match your final
+          implementation.
+        </p>
+        <div class="flow">
+          <div>
+            <strong>Wearable Glove</strong
+            ><small>LSM6DSO tilt sensing<br />Gesture commands</small>
+          </div>
+          <div>
+            <strong>Wireless Link</strong
+            ><small>ESP-NOW transport<br />Robot-side receiver</small>
+          </div>
+          <div>
+            <strong>Robot Controller</strong
+            ><small>UART to STM32<br />Motor control</small>
+          </div>
+        </div>
+        <h3>Control flow</h3>
+        <p>
+          Hand tilt → gesture command → wireless receiver → UART → STM32 → motor
+          driver → wheels.
+        </p>
+        <h3>Fail-safe behavior</h3>
+        <p>
+          The receiver firmware selects stop after more than 400 ms without a
+          valid wireless packet. The STM32 bench sketch selects stop after more
+          than 250 ms without a valid UART command. Verify these behaviors on
+          the final robot.
+        </p>
+        <p class="note">
+          Replace or supplement these blocks with your final system diagram.
+        </p>
+      </section>
+      
+      <section>
+        <h2>More Information</h2>
+        <nav class="links" aria-label="Project documentation">
+          <a href="index.html"> Home Page</a>
+          <a href="software.html">Software Requirements</a>
+          <a href="hardware.html">Hardware Requirements</a>
+        </nav>
+      </section>
+      
+    </main>
+    <footer>
+      <strong>Copyright reserved by Team15 - Atlas</strong>
+    </footer>
+  </body>
+</html>
