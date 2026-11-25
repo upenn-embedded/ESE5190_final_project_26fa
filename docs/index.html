@@ -1,7 +1,99 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="A wearable gesture-controlled robot project for ESE 5190."><title>Home | Gesture-Controlled Robot</title><link rel="stylesheet" href="style.css"></head><body><header><p class="eyebrow">ESE 5190 · FINAL PROJECT</p><h1>Gesture-Controlled Robot</h1><p>University of Pennsylvania · ESE 5190</p><p>Team: T15</p><p>Members: Xinyi Gong · Kevin Zhao · Zikang Li</p></header><main><!-- 修改标题和下方文字，即可替换首页内容。 -->
-<section><h2>Product Review</h2><p>Our gesture-controlled robot explores a natural way to control movement. A wearable glove senses hand tilt and sends directional commands wirelessly to the robot. The robot interprets those commands to move forward, backward, left, or right, and stop.</p><p>This website introduces the project, its system architecture, and its hardware and software requirements. Replace this introduction with your team's motivation, use cases, and final results.</p>
-<!-- 将 assets/project-placeholder.svg 替换成你自己的图片路径。 -->
-<figure><img src="assets/project-placeholder.svg" alt="Placeholder illustration showing a gesture glove communicating with a wheeled robot"><figcaption>Project image placeholder · Replace with a photograph of your glove and robot.</figcaption></figure></section>
-<section><h2>Demonstration Video</h2><!-- 有视频后，将此占位框换成 <video controls src="assets/demo.mp4"></video>，或者 YouTube 嵌入代码。 --><div class="placeholder"><strong>Your project in motion</strong><p>Add your demonstration video here.</p><span>Glove gestures · Robot movement · Stop behavior</span></div><p class="note">Video not added yet. Replace this area with your own recording or a YouTube embed.</p></section>
-<section><h2>Interactive Demo</h2><p class="status">Try the direction buttons below. This is a browser simulation.</p><div class="arena" aria-label="Robot simulation area"><div class="robot" id="robot" aria-hidden="true">G</div></div><p class="status" id="status" role="status" aria-live="polite">Stopped</p><div class="controls"><span></span><button data-command="forward">Forward</button><span></span><button data-command="left">Left</button><button data-command="stop">Stop</button><button data-command="right">Right</button><span></span><button data-command="backward">Backward</button><span></span></div><p class="note" style="text-align:center">Hold a button to move; release to stop. Keyboard: W / A / S / D. Space: stop.</p></section>
-<section><h2>More Information</h2><nav class="links" aria-label="Project documentation"><a href="system.html">System Diagram</a><a href="software.html">Software Requirements</a><a href="hardware.html">Hardware Requirements</a></nav></section><script src="demo.js"></script></main><footer>Gesture-Controlled Robot · ESE 5190<br>Project website · Replace with your team details</footer></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="description"
+      content="A wearable gesture-controlled robot project for ESE 5190."
+    />
+    <title>Home | Gesture-Controlled Robot</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <p class="eyebrow">ESE 5190 · FINAL PROJECT</p>
+      <h1>Gesture-Controlled Robot</h1>
+      <p>University of Pennsylvania · ESE 5190</p>
+      <p>Team: T15</p>
+      <p>Members: Xinyi Gong · Kevin Zhao · Zikang Li</p>
+    </header>
+    <main>
+      <!-- 修改标题和下方文字，即可替换首页内容。 -->
+      <section>
+        <h2>Product Review</h2>
+        <p>
+          Our gesture-controlled robot explores a natural way to control
+          movement. A wearable glove senses hand tilt and sends directional
+          commands wirelessly to the robot. The robot interprets those commands
+          to move forward, backward, left, or right, and stop.
+        </p>
+        <p>
+          This website introduces the project, its system architecture, and its
+          hardware and software requirements. Replace this introduction with
+          your team's motivation, use cases, and final results.
+        </p>
+        <!-- 将 assets/project-placeholder.svg 替换成你自己的图片路径。 -->
+        <figure>
+          <img
+            src="assets/project-placeholder.svg"
+            alt="Placeholder illustration showing a gesture glove communicating with a wheeled robot"
+          />
+          <figcaption>
+            Project image placeholder · Replace with a photograph of your glove
+            and robot.
+          </figcaption>
+        </figure>
+      </section>
+      <section>
+        <h2>Demonstration Video</h2>
+        <!-- 有视频后，将此占位框换成 <video controls src="assets/demo.mp4"></video>，或者 YouTube 嵌入代码。 -->
+        <div class="placeholder">
+          <strong>Your project in motion</strong>
+          <p>Add your demonstration video here.</p>
+          <span>Glove gestures · Robot movement · Stop behavior</span>
+        </div>
+        <p class="note">
+          Video not added yet. Replace this area with your own recording or a
+          YouTube embed.
+        </p>
+      </section>
+      <section>
+        <h2>Interactive Demo</h2>
+        <p class="status">
+          Try the direction buttons below. This is a browser simulation.
+        </p>
+        <div class="arena" aria-label="Robot simulation area">
+          <div class="robot" id="robot" aria-hidden="true">G</div>
+        </div>
+        <p class="status" id="status" role="status" aria-live="polite">
+          Stopped
+        </p>
+        <div class="controls">
+          <span></span><button data-command="forward">Forward</button
+          ><span></span><button data-command="left">Left</button
+          ><button data-command="stop">Stop</button
+          ><button data-command="right">Right</button><span></span
+          ><button data-command="backward">Backward</button><span></span>
+        </div>
+        <p class="note" style="text-align: center">
+          Hold a button to move; release to stop. Keyboard: W / A / S / D.
+          Space: stop.
+        </p>
+      </section>
+      <section>
+        <h2>More Information</h2>
+        <nav class="links" aria-label="Project documentation">
+          <a href="system.html">System Diagram</a
+          ><a href="software.html">Software Requirements</a
+          ><a href="hardware.html">Hardware Requirements</a>
+        </nav>
+      </section>
+      <script src="demo.js"></script>
+    </main>
+    <footer>
+      Gesture-Controlled Robot · ESE 5190<br />Project website · Replace with
+      your team details
+    </footer>
+  </body>
+</html>
