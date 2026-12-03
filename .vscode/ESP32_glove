@@ -18,7 +18,7 @@
 #include <esp_wifi.h>
 
 // ===== EDIT THIS ONE LINE after flashing receiver =====
-const char* RECEIVER_MAC_TEXT = "68:ee:8f:73:b1:90"; // Verify against receiver STA MAC on boot
+const char* RECEIVER_MAC_TEXT = "68:ee:8f:73:6a:70";// Verify against receiver STA MAC on boot
 // Example format only: "AA:BB:CC:DD:EE:FF" (use YOUR receiver's STA MAC)
 
 constexpr int SDA_PIN = 3;
