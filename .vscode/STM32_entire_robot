@@ -59,23 +59,12 @@
  *      XSHUT and GPIO not connected
  *  Library required: "STM32duino VL53L4CD" (Library Manager)
  *
-<<<<<<< HEAD
- * ---------------- 避障 / Obstacle avoidance ----------------
- *  前方 < 150 mm: 禁止前进          / Front < 150 mm: forward blocked
- *  后方 < 150 mm: 禁止后退          / Back  < 150 mm: backward blocked
- *  左侧 <  50 mm: 禁止左转          / Left  <  50 mm: left turns blocked
- *  右侧 <  50 mm: 禁止右转          / Right <  50 mm: right turns blocked
- *  距离回到 "恢复距离" 以上自动解除 (前后 200 mm，左右 100 mm，防止抖动)。
- *  Each direction clears automatically above its clear distance (F/B 200 mm, L/R 100 mm).
- *  被挡住的只是那个方向，其他方向照常可用，方便退出死角。
-=======
  * ---------------- Obstacle avoidance ----------------
  *  Front < 350 mm: forward blocked
  *  Back  < 350 mm: backward blocked
  *  Left  < 150 mm: left turns blocked
  *  Right < 150 mm: right turns blocked
  *  Each direction clears automatically above its clear distance (100 mm hysteresis).
->>>>>>> 604cf8fa29ff8cbb144c506ccfd7587a6864bdb0
  *  Only the blocked direction is disabled; the others still work, so the robot can back out.
  *  No data from a sensor > 300 ms: that direction is treated as blocked (fail-safe).
  *
@@ -118,58 +107,6 @@ const float WHEEL_VMAX   = MOTOR_NOLOAD_RPM / 60.0f * PI * WHEEL_DIAMETER_M;    
 /* ===================== Control parameters ===================== */
 const uint32_t CONTROL_HZ   = 100;              // control loop rate
 const float    DT           = 1.0f / CONTROL_HZ;
-<<<<<<< HEAD
-const float    KP           = 2.0f;             // 比例增益 / proportional gain
-const float    KI           = 12.0f;            // 积分增益 / integral gain
-const float    FILTER_ALPHA = 0.4f;             // 速度低通滤波 / speed low-pass filter
-const float    MAX_ACCEL    = 0.8f;             // m/s^2，防止货物滑落 / acceleration limit, keeps cargo from sliding
-const float    DUTY_LIMIT   = 0.95f;            // 最大占空比 / max PWM duty
-const uint32_t PWM_FREQ_HZ  = 20000;            // PWM 频率 (超出人耳范围) / PWM frequency (inaudible)
-
-const float    CRUISE_V     = 0.50f;    // 前进/后退速度 m/s (12 V 下最高约 0.57) / cruise speed (max ~0.57 at 12 V)
-const float    TURN_W       = 1.50f;    // 原地转向角速度 / in-place turn rate (rad/s)
-const float    ARC_W        = 0.80f;    // 弧线转向角速度 / arc turn rate (rad/s)
-const float    TURN_SIGN    = -1.0f;    // 左右转反了就改这里 (+1/-1)；实测左右反了，设为 -1
-                                        // Flip if left/right are swapped (+1/-1); measured swapped, so -1
-const uint32_t LINK_TIMEOUT_MS = 500;   // ESP32 每 100 ms 发一次，5 次丢失才停
-                                        // ESP32 sends every 100 ms; stop after ~5 missed
-const uint32_t TEST_MS         = 2000;  // 开环测试时长 / open-loop test duration
-const uint32_t PRINT_MS        = 100;   // 状态打印周期 / status print period
-// 编码器方向失控保护 (触发后进入 SAFETY_STOP)。调试期间先关掉，编码器确认正常后改回 true。
-// Encoder-direction runaway protection (enters SAFETY_STOP). Off while debugging.
-const bool     ENC_FAULT_CHECK = false;
-
-/* ===================== ToF 避障参数 / ToF obstacle parameters ===================== */
-enum { TOF_F = 0, TOF_B, TOF_L, TOF_R, TOF_N };   // 前 后 左 右 / front back left right
-const char    *TOF_NAME[TOF_N] = { "FRONT", "BACK", "LEFT", "RIGHT" };
-const uint8_t  MUX_ADDR        = 0x70;            // TCA9548A 地址 (A0-A2 接地) / address (A0-A2 to GND)
-
-//                                    前F    后B    左L    右R
-const uint8_t  TOF_CH[TOF_N]       = {   0,     1,     2,     3 };   // mux 通道 / mux channel
-const bool     TOF_USE[TOF_N]      = { true,  true,  true,  true };  // 没装的方向设 false / set false if not installed
-// 前后: 0.5 m/s 时传感器延迟 ~20 mm + 停车滑行，留足余量 / front/back: latency ~20 mm + stopping at 0.5 m/s, with margin
-// 左右: 只管原地转向，车身扫过的范围小 / sides: only gate spin turns, the swept area is small
-//                                    前F    后B    左L    右R
-const uint16_t TOF_STOP_MM[TOF_N]  = { 150,   150,    50,    50 };   // 小于此距离禁止该方向 / block below this
-const uint16_t TOF_CLEAR_MM[TOF_N] = { 200,   200,   100,   100 };   // 大于此距离恢复 / clear above this
-
-const uint16_t TOF_FAR_MM    = 9999;    // 无有效目标时的距离 / distance used when no valid target
-const uint32_t TOF_STALE_MS  = 300;     // 超过此时间无数据 = 该方向挡住 / no data this long => direction blocked
-const uint32_t TOF_LOST_MS   = 1000;    // 超过此时间无数据 = 传感器掉线，重新初始化 / no data this long => re-init sensor
-const uint32_t TOF_RETRY_MS  = 2000;    // 初始化失败后重试间隔 / re-init interval after failure
-const uint32_t TOF_POLL_MS   = 5;       // 轮询间隔 / polling interval
-const uint32_t TOF_BUDGET_MS = 33;      // 每次测量时间 (10..200) / timing budget per measurement
-const uint8_t  TOF_INVALID_N = 6;       // 连续几次无效才算"没东西" (~200 ms) / invalid readings in a row before "clear"
-const bool     TOF_REQUIRED  = true;     // true: 传感器没数据就禁止该方向 (安全)；false: 不禁止 (只用于调试)
-                                        // true: no data => direction blocked (safe); false: allow anyway (debug only)
-
-/* ===================== 引脚 / Pins ===================== */
-const uint32_t PIN_PWM_L = PA0, PIN_PWM_R = PA1;   // PWM 速度 / PWM speed
-const uint32_t PIN_INA_L = PA4, PIN_INA_R = PB0;   // 方向 A / direction A
-const uint32_t PIN_INB_L = PC1, PIN_INB_R = PC0;   // 方向 B / direction B
-
-// STM32 core 3.0 起串口类叫 Uart（2.x 版本要改回 HardwareSerial）
-=======
 const float    KP           = 2.0f;             // proportional gain
 const float    KI           = 12.0f;            // integral gain
 const float    FILTER_ALPHA = 0.4f;             // speed low-pass filter
@@ -212,7 +149,6 @@ const uint32_t PIN_PWM_L = PA0, PIN_PWM_R = PA1;   // PWM speed
 const uint32_t PIN_INA_L = PA4, PIN_INA_R = PB0;   // direction A
 const uint32_t PIN_INB_L = PC1, PIN_INB_R = PC0;   // direction B
  
->>>>>>> 604cf8fa29ff8cbb144c506ccfd7587a6864bdb0
 // From STM32 core 3.0 the serial class is Uart (use HardwareSerial on 2.x)
 Uart EspSerial(PA10, PA9);              // USART1: RX, TX
  
@@ -498,8 +434,7 @@ static void wheelControl(Wheel &w)
  
   // Runaway protection: target is one way, encoder says the other, duty is high,
   // for 0.3 s => encSign and motorSign don't match; stop immediately.
-  if (ENC_FAULT_CHECK &&
-      fabsf(w.ramped) > 0.05f && w.speed * w.ramped < 0 && fabsf(w.duty) > 0.6f) {
+  if (fabsf(w.ramped) > 0.05f && w.speed * w.ramped < 0 && fabsf(w.duty) > 0.6f) {
     if (++w.bad > 30 && !encFault) encFault = (&w == &L) ? 'L' : 'R';
   } else {
     w.bad = 0;
@@ -691,6 +626,7 @@ void printStatus()
     (unsigned)tofs[TOF_L].mm, tofs[TOF_L].blocked ? '*' : ' ',
     (unsigned)tofs[TOF_R].mm, tofs[TOF_R].blocked ? '*' : ' ');
   Serial.println(buf);
+  delay(100);
 }
  
 /* ===================== setup / loop ===================== */
@@ -727,13 +663,7 @@ void setup()
  
   Serial.println();
   Serial.println("Glove diff-drive ready. Glove F/B/L/R/S on PA10.");
-<<<<<<< HEAD
-  Serial.println("USB debug: w/a/s/d/q/e move, x stop, 1-4 open-loop test, p print");
-  if (!ENC_FAULT_CHECK) Serial.println("WARNING: encoder fault check OFF (no SAFETY_STOP)");
-  if (!TOF_REQUIRED)    Serial.println("WARNING: TOF_REQUIRED=false (lost sensor does not block)");
-=======
   Serial.println("USB debug: w/a/s/d move, x stop, 1-4 open-loop test, p print");
->>>>>>> 604cf8fa29ff8cbb144c506ccfd7587a6864bdb0
 }
  
 void loop()
