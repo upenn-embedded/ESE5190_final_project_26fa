@@ -1,357 +1,266 @@
 /*
- * robot_drive.ino
- * Glove -> ESP-NOW -> ESP32 receiver -> UART -> STM32 -> motors
+ * one_tof.ino
+ * ESP32 UART commands -> PI speed control -> two motors, plus ONE front ToF sensor
  *
- * Board: Nucleo-F411RE, Arduino IDE + STM32duino core
+ * Board: Nucleo-F411RE (Tools > Board part number > Nucleo F411RE), STM32duino core
+ * Library: "STM32duino VL53L4CD" (Library Manager)
  *
- * ---------------- System data flow ----------------
- *   Glove ESP32-S3 (LSM6DSO tilt) --ESP-NOW 10-byte packet, 100 ms--> robot ESP32-S3
+ * Commands on PA10 (UART1, 115200), one letter + '\n', every ~100 ms:
+ *   F forward   B backward   L spin left   R spin right   S stop
+ *   Malformed lines are treated as S.
  *
- *   Robot ESP32-S3  --UART 115200, "F\n" "B\n" "L\n" "R\n" "S\n", 100 ms--> this board PA10
+ * Front ToF:
+ *   - F is refused (robot ramps to a stop) when something is closer than TOF_STOP_MM.
+ *   - Clears above TOF_CLEAR_MM; F then resumes by itself (ESP32 repeats F every 100 ms).
+ *   - B, L, R always work, so the robot can back away.
+ *   - No data from the sensor for TOF_STALE_MS => forward blocked (fail-safe).
  *
- *   This board: closed-loop differential drive of two FIT0403 motors
+ * Safety (unchanged):
+ *   - Link timeout (ESP32 silent -> stop)
+ *   - Deadman in the control ISR (loop() hung -> motors off)
+ *   - Hardware watchdog (loop() hung for 3 s -> MCU reset)
+ *   - Encoder runaway check (wrong encSign/motorSign -> motors off until RESET)
  *
- * ---------------- Gesture -> action ----------------
- *   Glove UP    = F = forward
- *   Glove DOWN  = B = backward
- *   Glove LEFT  = L = spin left in place
- *   Glove RIGHT = R = spin right in place
- *   Glove flat / diagonal / link lost = S = stop
+ * Wiring:
+ *   Driver DFR0601, logic V <- 3V3, G <- GND
+ *   Left motor  (ch 2): PWM2 <- PA1   INA2 <- PB0   INB2 <- PC0
+ *   Right motor (ch 1): PWM1 <- PA0   INA1 <- PA4   INB1 <- PC1
+ *   Left encoder  A/B: PA6 / PA7 (TIM3)
+ *   Right encoder A/B: PB6 / PB7 (TIM4)
+ *   Encoder wire 3 -> GND, wire 4 -> 5 V
+ *   ESP32 GPIO39 (TX) -> PA10, common GND
  *
- * ---------------- Three-level failsafe ----------------
- *   Glove IMU error        -> glove sends STOP
- *   No ESP-NOW for >400 ms -> receiver ESP32 sends S
- *   No UART for >500 ms    -> this board stops (LINK TIMEOUT)
- *
- * ---------------- Features ----------------
- *   Encoder reading (hardware encoder mode)
- *   PWM + direction-pin motor output
- *   100 Hz closed-loop speed control (PI + feed-forward)
- *   Differential-drive kinematics
- *   IDLE / MANUAL / SAFETY_STOP / TEST state machine
- *   Encoder-direction runaway protection
- *
- * ---------------- Wiring ----------------
- *  Driver: DFRobot DFR0601 dual-channel 12A (one board, two motors)
- *  Left motor = driver channel 1:
- *      PWM1 <- PA0 (A0)   INA1 <- PA4 (A2)   INB1 <- PC1 (A4)
- *  Right motor = driver channel 2:
- *      PWM2 <- PA1 (A1)   INA2 <- PB0 (A3)   INB2 <- PC0 (A5)
- *  Driver V <- Nucleo +3V3 (must match STM32 logic level, NOT 5 V)
- *  Driver G <- Nucleo GND
- *  Left encoder A/B:   PA6 (D12) / PA7 (D11)    (TIM3)
- *  Right encoder A/B:  PB6 (D10) / PB7 (CN7-21) (TIM4)
- *  Encoder wire 3 -> GND, wire 4 -> 5 V
- *  Robot ESP32: GPIO39 (TX) -> PA10 (D2), GND -> GND (common ground required)
- *      (PA9/D8 -> ESP32 GPIO38 optional, one-way link)
- *  PC: USB cable (ST-Link virtual COM) 115200
- *
- *  I2C multiplexer: TCA9548A (address 0x70)
- *      VIN -> Nucleo 3V3        GND -> Nucleo GND
- *      SDA -> D14 (PB9)         SCL -> D15 (PB8)
- *      A0, A1, A2 -> GND (address 0x70)
- *      RST -> 3V3 (may be left open if the board has a pull-up)
- *
- *  Four ToF sensors: Adafruit VL53L4CD (all at 0x29, separated by mux channel)
- *      FRONT -> SD0 / SC0      BACK  -> SD1 / SC1
- *      LEFT  -> SD2 / SC2      RIGHT -> SD3 / SC3
- *      each sensor: VIN -> 3V3, GND -> GND, SDA -> SDx, SCL -> SCx
- *      XSHUT and GPIO not connected
- *  Library required: "STM32duino VL53L4CD" (Library Manager)
- *
- * ---------------- Obstacle avoidance ----------------
- *  Front < 350 mm: forward blocked
- *  Back  < 350 mm: backward blocked
- *  Left  < 150 mm: left turns blocked
- *  Right < 150 mm: right turns blocked
- *  Each direction clears automatically above its clear distance (100 mm hysteresis).
- *  Only the blocked direction is disabled; the others still work, so the robot can back out.
- *  No data from a sensor > 300 ms: that direction is treated as blocked (fail-safe).
- *
- * ---------------- Commands from ESP32 ----------------
- *  UART1, one uppercase letter per line
- *  F forward   B backward   L spin left   R spin right   S stop
- *  Malformed lines are treated as S
- *
- * ---------------- PC USB debug commands (single char) ----------------
- *  w forward        s backward
- *  a spin left      d spin right
- *  x or space = stop
- *  c clear SAFETY_STOP
- *  p toggle status printing
- *  1 both wheels forward 30%
- *  2 both wheels backward 30%
- *  3 left wheel only
- *  4 right wheel only
- *  (1-4: 2 s each, open loop, test with wheels lifted)
- *
- *  Note: with the ESP32 connected, the glove's S heartbeat overrides keyboard
- *        w/a/s/d within 100 ms. For keyboard-only testing, unplug the ESP32 TX
- *        wire or power the ESP32 off.
+ *   Front ToF VL53L4CD (0x29), wired directly (no mux):
+ *     VIN -> 3V3, GND -> GND, SDA -> D14 (PB9), SCL -> D15 (PB8)
+ *     XSHUT and GPIO not connected
+ *   (To go back through the TCA9548A, set TOF_USE_MUX = true and TOF_MUX_CH.)
  */
- 
+
 #include <Arduino.h>
 #include <Wire.h>
-#include <vl53l4cd_class.h>     // STM32duino VL53L4CD library
- 
-/* ===================== Measure and adjust ===================== */
-const float WHEEL_DIAMETER_M = 0.100f;   // drive wheel outer diameter (m)
-const float TRACK_WIDTH_M    = 0.200f;   // distance between wheel contact points (m)
- 
+#include <IWatchdog.h>
+#include <vl53l4cd_class.h>
+
+/* ===================== Geometry ===================== */
+const float WHEEL_DIAMETER_M = 0.100f;
+const float TRACK_WIDTH_M    = 0.200f;
+
 /* ===================== Motor & encoder (FIT0403) ===================== */
-const int   ENC_COUNTS_PER_REV = 16 * 4 * 90;      // = 5760 counts per wheel revolution
-const float MOTOR_NOLOAD_RPM   = 122.0f;           // no-load speed at 12 V
-const float M_PER_COUNT  = PI * WHEEL_DIAMETER_M / ENC_COUNTS_PER_REV;                // metres per count
-const float WHEEL_VMAX   = MOTOR_NOLOAD_RPM / 60.0f * PI * WHEEL_DIAMETER_M;          // max wheel speed (m/s)
- 
-/* ===================== Control parameters ===================== */
-const uint32_t CONTROL_HZ   = 100;              // control loop rate
+const int   ENC_COUNTS_PER_REV = 16 * 4 * 90;   // 5760 counts per wheel rev
+const float MOTOR_NOLOAD_RPM   = 122.0f;
+const float M_PER_COUNT = PI * WHEEL_DIAMETER_M / ENC_COUNTS_PER_REV;
+const float WHEEL_VMAX  = MOTOR_NOLOAD_RPM / 60.0f * PI * WHEEL_DIAMETER_M;
+
+/* ===================== Control ===================== */
+const uint32_t CONTROL_HZ   = 100;
 const float    DT           = 1.0f / CONTROL_HZ;
-const float    KP           = 2.0f;             // proportional gain
-const float    KI           = 12.0f;            // integral gain
-const float    FILTER_ALPHA = 0.4f;             // speed low-pass filter
-const float    MAX_ACCEL    = 0.4f;             // m/s^2, acceleration limit, keeps cargo from sliding
-const float    DUTY_LIMIT   = 0.95f;            // max PWM duty
-const uint32_t PWM_FREQ_HZ  = 20000;            // PWM frequency (inaudible)
- 
-const float    CRUISE_V     = 0.50f;    // cruise speed (max ~0.57 at 12 V)
-const float    TURN_W       = 0.80f;    // in-place turn rate (rad/s)
-const float    TURN_SIGN    = -1.0f;    // Flip if left/right are swapped (+1/-1); measured swapped, so -1
-const uint32_t LINK_TIMEOUT_MS = 500;   // ESP32 sends every 100 ms; stop after ~5 missed
-const uint32_t TEST_MS         = 2000;  // open-loop test duration
-const uint32_t PRINT_MS        = 100;   // status print period
- 
-/* ===================== ToF obstacle parameters ===================== */
-enum { TOF_F = 0, TOF_B, TOF_L, TOF_R, TOF_N };   // front back left right
-const char    *TOF_NAME[TOF_N] = { "FRONT", "BACK", "LEFT", "RIGHT" };
-const uint8_t  MUX_ADDR        = 0x70;            // TCA9548A address (A0-A2 to GND)
- 
-//                                    F      B      L      R
-const uint8_t  TOF_CH[TOF_N]       = {   0,     1,     2,     3 };   // mux channel
-const bool     TOF_USE[TOF_N]      = { true,  true,  true,  true };  // set false if not installed
-// front/back: latency ~20 mm + stopping at 0.5 m/s, with margin
-// sides: only gate spin turns, the swept area is small
-//                                    F      B      L      R
-const uint16_t TOF_STOP_MM[TOF_N]  = {  50,    50,    50,    50 };   // block below this
-const uint16_t TOF_CLEAR_MM[TOF_N] = { 100,   100,   100,   100 };   // clear above this
- 
-const uint16_t TOF_FAR_MM    = 9999;    // distance used when no valid target
-const uint32_t TOF_STALE_MS  = 300;     // no data this long => direction blocked
-const uint32_t TOF_LOST_MS   = 1000;    // no data this long => re-init sensor
-const uint32_t TOF_RETRY_MS  = 2000;    // re-init interval after failure
-const uint32_t TOF_POLL_MS   = 5;       // polling interval
-const uint32_t TOF_BUDGET_MS = 33;      // timing budget per measurement (10..200)
-const uint8_t  TOF_INVALID_N = 6;       // invalid readings in a row before "clear" (~200 ms)
-const bool     TOF_REQUIRED  = true;    // true: no data => direction blocked (safe); false: allow anyway (debug only)
- 
+const float    KP           = 2.0f;
+const float    KI           = 12.0f;
+const float    FILTER_ALPHA = 0.4f;     // speed low-pass
+const float    MAX_ACCEL    = 1.5f;     // m/s^2
+const float    MAX_DECEL    = 2.0f;     // m/s^2 (0.5 m/s -> 0 in ~6 cm)
+const float    DUTY_LIMIT   = 0.95f;
+const float    RUNAWAY_SPD  = 0.10f;    // m/s wrong-way speed that counts as runaway
+const uint32_t PWM_FREQ_HZ  = 20000;
+
+const float    CRUISE_V     = 0.50f;    // m/s
+const float    TURN_W       = 0.80f;    // rad/s
+const float    TURN_SIGN    = +1.0f;    // flip if L turns the robot right
+
+const uint32_t LINK_TIMEOUT_MS = 500;
+const uint32_t DEADMAN_MS      = 200;
+const uint32_t WDT_TIMEOUT_US  = 3000000;   // 3 s: sensor init can take up to ~1 s
+
+/* ===================== Front ToF ===================== */
+const bool     TOF_USE_MUX   = false;   // sensor wired straight to D14/D15 (true = through TCA9548A)
+const uint8_t  MUX_ADDR      = 0x70;    // TCA9548A
+const uint8_t  TOF_MUX_CH    = 0;       // FRONT was on SD0/SC0
+const uint8_t  TOF_ADDR      = 0x29;
+const uint16_t TOF_STOP_MM   = 200;     // block forward below this
+const uint16_t TOF_CLEAR_MM  = 250;     // unblock above this (hysteresis)
+const uint16_t TOF_FAR_MM    = 9999;    // "nothing there"
+const uint32_t TOF_BUDGET_MS = 33;      // ranging time per measurement
+const uint32_t TOF_POLL_MS   = 5;
+const uint32_t TOF_STALE_MS  = 300;     // no data this long => forward blocked
+const uint32_t TOF_LOST_MS   = 1000;    // no data this long => reset I2C + re-init
+const uint32_t TOF_RETRY_MS  = 2000;    // re-init interval while the sensor is missing
+const uint8_t  TOF_NEAR_N    = 2;       // close readings in a row before blocking
+const uint8_t  TOF_INVALID_N = 6;       // invalid readings in a row before "nothing there"
+const bool     PRINT_DIST    = false;   // true: print the distance to USB every 200 ms
+
+const uint32_t I2C_CLOCK_HZ = 100000;   // 100 kHz: tolerant of motor noise
+const uint32_t PIN_I2C_SDA = PB9;       // D14
+const uint32_t PIN_I2C_SCL = PB8;       // D15
+
 /* ===================== Pins ===================== */
-const uint32_t PIN_PWM_L = PA0, PIN_PWM_R = PA1;   // PWM speed
-const uint32_t PIN_INA_L = PA4, PIN_INA_R = PB0;   // direction A
-const uint32_t PIN_INB_L = PC1, PIN_INB_R = PC0;   // direction B
- 
-// From STM32 core 3.0 the serial class is Uart (use HardwareSerial on 2.x)
-Uart EspSerial(PA10, PA9);              // USART1: RX, TX
- 
-/* ===================== Wheel data ===================== */
+const uint32_t PIN_PWM_L = PA1, PIN_PWM_R = PA0;
+const uint32_t PIN_INA_L = PB0, PIN_INA_R = PA4;
+const uint32_t PIN_INB_L = PC0, PIN_INB_R = PC1;
+
+Uart EspSerial(PA10, PA9);              // USART1 RX, TX (HardwareSerial on core 2.x)
+
+/* ===================== Wheels ===================== */
 struct Wheel {
-  TIM_TypeDef *enc;        // encoder timer
-  uint32_t pwmCh;          // PWM channel (1..4)
+  TIM_TypeDef *enc;
+  uint32_t pwmCh;
   uint32_t pwmPin, inaPin, inbPin;
-  int8_t motorSign;        // flip if wheel spins the wrong way
-  int8_t encSign;          // flip if count decreases when moving forward
-  uint16_t lastCnt;        // previous counter value
-  volatile int32_t total;  // accumulated counts (odometry)
-  volatile float speed;    // measured speed m/s (filtered)
-  volatile float target;   // target speed
-  volatile float ramped;   // acceleration-limited target
-  volatile float integ;    // integral term
-  volatile float duty;     // duty cycle -1..1
-  volatile uint16_t bad;   // encoder-direction fault counter
+  int8_t motorSign;
+  int8_t encSign;
+  uint16_t lastCnt;
+  volatile float speed;    // measured m/s (filtered)
+  volatile float target;   // commanded m/s
+  volatile float ramped;   // accel-limited target
+  volatile float integ;
+  volatile float duty;
+  volatile uint16_t bad;   // runaway counter
 };
- 
-// motorSign and encSign must be changed together:
-// flipping only motorSign makes the loop think the wheel runs backwards, so it
-// keeps adding power until full speed. The right wheel's motorSign was changed
-// from -1 to +1, so its encSign was also changed from -1 to +1.
+
 //                                                  motorSign  encSign
 Wheel L = { TIM3, 0, PIN_PWM_L, PIN_INA_L, PIN_INB_L, +1,       -1 };
 Wheel R = { TIM4, 0, PIN_PWM_R, PIN_INA_R, PIN_INB_R, +1,       +1 };
+
 HardwareTimer *pwmTimer;
 HardwareTimer *ctrlTimer;
-volatile bool closedLoop = false;   // closed-loop control active
-volatile char encFault = 0;         // 'L' / 'R': that wheel's encoder direction is wrong
- 
-/* State machine */
-enum State { ST_IDLE, ST_MANUAL, ST_SAFETY_STOP, ST_TEST };
-const char *stateName[] = { "IDLE", "MANUAL", "SAFETY_STOP", "TEST" };
-State state = ST_IDLE;
-volatile uint32_t lastLoopMs = 0;    // updated by loop()
-volatile uint32_t lastCmdMs = 0;
-uint32_t testStartMs = 0;   // Separate test timer; otherwise the ESP heartbeat would keep the test running forever
-bool printOn = true;        // status printing on/off
-float cmdV = 0, cmdW = 0;   // commanded linear / angular speed
- 
-/* ESP32 line parser */
-char espPending = '\0';     // letter received on the current line
-char lastEspCmd = '\0';     // previous command (print on change only)
- 
-/* ===================== ToF ranging (via TCA9548A) ===================== */
-// All four sensors share address 0x29, so the mux must be switched to a sensor's
-// channel before every transaction with that sensor.
-// XSHUT not used (-1): sensors are always powered.
-VL53L4CD tof0(&Wire, -1), tof1(&Wire, -1), tof2(&Wire, -1), tof3(&Wire, -1);
- 
-struct Tof {
-  VL53L4CD *dev;
-  bool     ok;          // initialised
-  uint16_t mm;          // latest distance (mm)
-  uint8_t  status;      // latest range status (0 = valid)
-  uint32_t lastMs;      // time of last sample
-  uint32_t tryMs;       // time of last init attempt
-  bool     blocked;     // direction blocked? (blocked at power-up)
-  uint8_t  invalidRun;  // consecutive invalid readings
-};
-Tof tofs[TOF_N] = {
-  { &tof0, false, TOF_FAR_MM, 255, 0, 0, true, 0 },
-  { &tof1, false, TOF_FAR_MM, 255, 0, 0, true, 0 },
-  { &tof2, false, TOF_FAR_MM, 255, 0, 0, true, 0 },
-  { &tof3, false, TOF_FAR_MM, 255, 0, 0, true, 0 },
-};
- 
-// select mux channel (always written, recovers after glitches)
-bool muxSelect(uint8_t ch)
+volatile bool     closedLoop = false;
+volatile char     encFault   = 0;       // 'L' / 'R'
+volatile uint32_t lastLoopMs = 0;
+uint32_t lastCmdMs = 0;
+bool     faulted   = false;            // latched until RESET
+char     curCmd    = 'S';              // command currently being driven
+
+/* ToF state */
+VL53L4CD tof(&Wire, -1);
+bool     tofOk        = false;
+uint16_t tofMm        = TOF_FAR_MM;
+uint32_t tofLastMs    = 0;
+uint32_t tofTryMs     = 0;
+uint8_t  nearRun      = 0;
+uint8_t  invalidRun   = 0;
+bool     frontBlocked = true;          // blocked until the first good reading
+
+static float clampf(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
+
+/* ===================== I2C helpers ===================== */
+// Clock out up to 9 bits + STOP so a slave holding SDA low lets go.
+void i2cUnstick()
 {
-  Wire.beginTransmission(MUX_ADDR);
-  Wire.write((uint8_t)(1 << ch));
-  return Wire.endTransmission() == 0;
+  pinMode(PIN_I2C_SDA, INPUT_PULLUP);
+  pinMode(PIN_I2C_SCL, OUTPUT_OPEN_DRAIN);
+  digitalWrite(PIN_I2C_SCL, HIGH);
+  delayMicroseconds(10);
+  for (uint8_t k = 0; k < 9 && digitalRead(PIN_I2C_SDA) == LOW; k++) {
+    digitalWrite(PIN_I2C_SCL, LOW);  delayMicroseconds(10);
+    digitalWrite(PIN_I2C_SCL, HIGH); delayMicroseconds(10);
+  }
+  pinMode(PIN_I2C_SDA, OUTPUT_OPEN_DRAIN);
+  digitalWrite(PIN_I2C_SCL, LOW);  delayMicroseconds(10);
+  digitalWrite(PIN_I2C_SDA, LOW);  delayMicroseconds(10);
+  digitalWrite(PIN_I2C_SCL, HIGH); delayMicroseconds(10);
+  digitalWrite(PIN_I2C_SDA, HIGH); delayMicroseconds(10);
+  pinMode(PIN_I2C_SDA, INPUT_PULLUP);
+  pinMode(PIN_I2C_SCL, INPUT_PULLUP);
 }
- 
-// initialise one sensor and start continuous ranging
-bool tofInit(uint8_t i)
+
+// Full I2C restart: peripheral reset + bus unstick + Wire.begin()
+void i2cReset()
 {
-  Tof &t = tofs[i];
-  t.tryMs = millis();
-  Serial.print("TOF "); Serial.print(TOF_NAME[i]);
-  Serial.print(" (mux ch "); Serial.print(TOF_CH[i]); Serial.print("): ");
-  if (!muxSelect(TOF_CH[i])) {
-    Serial.println("TCA9548A not found at 0x70 (check mux SDA=D14, SCL=D15, VIN, GND, A0-A2=GND)");
-    return false;
+  Wire.end();
+  __HAL_RCC_I2C1_FORCE_RESET();
+  __HAL_RCC_I2C1_RELEASE_RESET();
+  i2cUnstick();
+  Wire.begin();
+  Wire.setClock(I2C_CLOCK_HZ);
+}
+
+/* ===================== Front ToF ===================== */
+bool tofInit()
+{
+  IWatchdog.reload();
+  tofTryMs = millis();
+  if (TOF_USE_MUX) {                                  // route the bus to the sensor's channel
+    Wire.beginTransmission(MUX_ADDR);
+    Wire.write((uint8_t)(1 << TOF_MUX_CH));
+    if (Wire.endTransmission() != 0) return false;    // mux not answering
   }
-  t.dev->begin();
-  if (t.dev->InitSensor() != 0) {       // load default config
-    Serial.println("VL53L4CD not found on this channel (check SDx/SCx wiring)");
-    return false;
-  }
-  t.dev->VL53L4CD_SetRangeTiming(TOF_BUDGET_MS, 0);   // 0 = continuous mode
-  t.dev->VL53L4CD_StartRanging();
-  t.lastMs = millis();
-  t.invalidRun = 0;
-  Serial.println("ready");
+  Wire.beginTransmission(TOF_ADDR);                   // quick probe: skips long library waits
+  if (Wire.endTransmission() != 0) return false;      // sensor missing / miswired
+
+  tof.begin();
+  if (tof.InitSensor() != 0) return false;
+  tof.VL53L4CD_SetRangeTiming(TOF_BUDGET_MS, 0);      // 0 = continuous ranging
+  tof.VL53L4CD_StartRanging();
+  tofLastMs  = millis();
+  nearRun    = 0;
+  invalidRun = 0;
+  IWatchdog.reload();
   return true;
 }
- 
-// non-blocking read of all four sensors
+
+// Non-blocking poll; updates tofMm and frontBlocked
 void pollTof()
 {
   static uint32_t lastPoll = 0;
   uint32_t now = millis();
- 
-  if (now - lastPoll >= TOF_POLL_MS) {
-    lastPoll = now;
-    for (uint8_t i = 0; i < TOF_N; i++) {
-      if (!TOF_USE[i]) continue;
-      Tof &t = tofs[i];
- 
-      if (!t.ok) {                      // not ready: retry periodically
-        if (millis() - t.tryMs >= TOF_RETRY_MS) t.ok = tofInit(i);
-        continue;
+  if (now - lastPoll < TOF_POLL_MS) return;
+  lastPoll = now;
+
+  if (!tofOk) {
+    if (now - tofTryMs >= TOF_RETRY_MS) { i2cReset(); tofOk = tofInit(); }
+  } else {
+    uint8_t ready = 0;
+    if (tof.VL53L4CD_CheckForDataReady(&ready) == 0 && ready) {
+      VL53L4CD_Result_t r;
+      tof.VL53L4CD_ClearInterrupt();                  // allow the next measurement
+      tof.VL53L4CD_GetResult(&r);
+      if (r.range_status == 0) {                      // valid reading
+        invalidRun = 0;
+        tofMm = r.distance_mm;
+        if (tofMm < TOF_STOP_MM) { if (nearRun < 255) nearRun++; }
+        else nearRun = 0;
+      } else if (++invalidRun >= TOF_INVALID_N) {     // several invalid in a row: nothing there
+        invalidRun = TOF_INVALID_N;
+        tofMm = TOF_FAR_MM;
+        nearRun = 0;
       }
-      if (!muxSelect(TOF_CH[i])) continue;
- 
-      uint8_t ready = 0;
-      if (t.dev->VL53L4CD_CheckForDataReady(&ready) == 0 && ready) {
-        VL53L4CD_Result_t r;
-        t.dev->VL53L4CD_ClearInterrupt();   // allow next measurement
-        t.dev->VL53L4CD_GetResult(&r);
-        t.status = r.range_status;
-        // Status 0 = valid: use it. Others (too far / weak) count as "nothing there" only
-        // after TOF_INVALID_N in a row, so a single bad reading can't clear an obstacle.
-        if (r.range_status == 0) {
-          t.invalidRun = 0;
-          t.mm = r.distance_mm;
-        } else if (++t.invalidRun >= TOF_INVALID_N) {
-          t.invalidRun = TOF_INVALID_N;
-          t.mm = TOF_FAR_MM;
-        }
-        t.lastMs = millis();
-      } else if (millis() - t.lastMs > TOF_LOST_MS) {   // no data for long: lost
-        Serial.print("TOF "); Serial.print(TOF_NAME[i]); Serial.println(": lost, will re-init");
-        t.ok = false;
-        t.tryMs = millis();
-      }
+      tofLastMs = millis();
+    } else if (millis() - tofLastMs > TOF_LOST_MS) {  // I2C errors or silence: start over
+      tofOk = false;
+      tofTryMs = millis() - TOF_RETRY_MS;             // retry on the next poll
     }
   }
- 
-  // decide blocked per direction (with hysteresis)
-  now = millis();
-  for (uint8_t i = 0; i < TOF_N; i++) {
-    Tof &t = tofs[i];
-    bool was = t.blocked;
-    if (!TOF_USE[i]) { t.blocked = false; continue; }
-    bool stale = !t.ok || (now - t.lastMs > TOF_STALE_MS);
-    if (stale)                          t.blocked = TOF_REQUIRED;   // fail-safe
-    else if (t.mm < TOF_STOP_MM[i])     t.blocked = true;
-    else if (t.mm > TOF_CLEAR_MM[i])    t.blocked = false;
-    // between thresholds keep previous state
- 
-    if (t.blocked != was) {             // print on change only
-      Serial.print(t.blocked ? "OBSTACLE " : "CLEAR ");
-      Serial.print(TOF_NAME[i]); Serial.print(": ");
-      if (stale) Serial.println("no data");
-      else { Serial.print(t.mm); Serial.println(" mm"); }
-    }
-  }
+
+  // blocked / clear with hysteresis
+  bool stale = !tofOk || (millis() - tofLastMs > TOF_STALE_MS);
+  if (stale)                                             frontBlocked = true;   // fail-safe
+  else if (tofMm < TOF_STOP_MM && nearRun >= TOF_NEAR_N) frontBlocked = true;
+  else if (tofMm > TOF_CLEAR_MM)                         frontBlocked = false;
+  // between the two thresholds: keep the previous state
 }
- 
-// Would this motion hit something? Returns the blocking sensor index, -1 = OK.
-// v > 0 forward, v < 0 backward;
-// w > 0 left, w < 0 right (command level, before TURN_SIGN)
-int8_t blockingSensor(float v, float w)
-{
-  if (v > 0 && tofs[TOF_F].blocked) return TOF_F;
-  if (v < 0 && tofs[TOF_B].blocked) return TOF_B;
-  if (w > 0 && tofs[TOF_L].blocked) return TOF_L;
-  if (w < 0 && tofs[TOF_R].blocked) return TOF_R;
-  return -1;
-}
- 
-static float clampf(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
- 
-/* ===================== Encoders: TIM3/TIM4 hardware quadrature decoding ===================== */
+
+/* ===================== Encoders (TIM3/TIM4 quadrature) ===================== */
 static void encoderPinInit(GPIO_TypeDef *port, uint16_t pins, uint8_t af)
 {
   GPIO_InitTypeDef g = {0};
   g.Pin = pins;
-  g.Mode = GPIO_MODE_AF_PP;      // alternate function
-  g.Pull = GPIO_PULLUP;          // pull-up
+  g.Mode = GPIO_MODE_AF_PP;
+  g.Pull = GPIO_PULLUP;
   g.Speed = GPIO_SPEED_FREQ_LOW;
   g.Alternate = af;
   HAL_GPIO_Init(port, &g);
 }
- 
+
 static void encoderTimerInit(TIM_TypeDef *t)
 {
   t->CR1   = 0;
   t->PSC   = 0;
   t->ARR   = 0xFFFF;
-  t->CCMR1 = (1 << 0) | (6 << 4)      // CC1 = TI1 input, filter 6
-           | (1 << 8) | (6 << 12);    // CC2 = TI2 input, filter 6
+  t->CCMR1 = (1 << 0) | (6 << 4) | (1 << 8) | (6 << 12);   // TI1/TI2 inputs, filter 6
   t->CCER  = TIM_CCER_CC1E | TIM_CCER_CC2E;
-  t->SMCR  = 3;                       // Encoder mode 3: count both edges of A and B (x4)
+  t->SMCR  = 3;                                           // encoder mode x4
   t->CNT   = 0;
-  t->CR1   = TIM_CR1_CEN;             // start timer
+  t->CR1   = TIM_CR1_CEN;
 }
- 
+
 static void encodersInit()
 {
   __HAL_RCC_GPIOA_CLK_ENABLE();
@@ -362,42 +271,38 @@ static void encodersInit()
   encoderPinInit(GPIOB, GPIO_PIN_6 | GPIO_PIN_7, GPIO_AF2_TIM4);
   encoderTimerInit(TIM3);
   encoderTimerInit(TIM4);
-  L.lastCnt = TIM3->CNT;
-  R.lastCnt = TIM4->CNT;
+  L.lastCnt = L.enc->CNT;
+  R.lastCnt = R.enc->CNT;
 }
- 
-// read encoder delta and compute speed
+
 static void encoderRead(Wheel &w)
 {
   uint16_t cnt = w.enc->CNT;
-  int16_t d = (int16_t)(cnt - w.lastCnt);   // handles 16-bit wrap-around
+  int16_t d = (int16_t)(cnt - w.lastCnt);   // handles wrap-around
   w.lastCnt = cnt;
-  int32_t delta = (int32_t)d * w.encSign;
-  w.total += delta;
-  float v = delta * M_PER_COUNT / DT;
-  w.speed += FILTER_ALPHA * (v - w.speed);  // low-pass filter
+  float v = d * w.encSign * M_PER_COUNT / DT;
+  w.speed += FILTER_ALPHA * (v - w.speed);
 }
- 
+
 /* ===================== Motor output ===================== */
 static void motorApply(Wheel &w, float duty)
 {
   duty = clampf(duty, -DUTY_LIMIT, DUTY_LIMIT);
   w.duty = duty;
   float d = duty * w.motorSign;
-  // DFR0601: INA=1 INB=0 forward, INA=0 INB=1 reverse, PWM sets speed
-  digitalWrite(w.inaPin, d >= 0 ? HIGH : LOW);
+  digitalWrite(w.inaPin, d >= 0 ? HIGH : LOW);   // INA=1 INB=0 forward
   digitalWrite(w.inbPin, d >= 0 ? LOW : HIGH);
   pwmTimer->setCaptureCompare(w.pwmCh, (uint32_t)(fabsf(d) * 4095.0f), RESOLUTION_12B_COMPARE_FORMAT);
 }
- 
+
 static void pwmInit()
 {
   PinName pL = digitalPinToPinName(PIN_PWM_L);
   PinName pR = digitalPinToPinName(PIN_PWM_R);
-  TIM_TypeDef *inst = (TIM_TypeDef *)pinmap_peripheral(pL, PinMap_PWM);   // PA0/PA1 -> TIM2
+  TIM_TypeDef *inst = (TIM_TypeDef *)pinmap_peripheral(pL, PinMap_PWM);   // TIM2
   L.pwmCh = STM_PIN_CHANNEL(pinmap_function(pL, PinMap_PWM));
   R.pwmCh = STM_PIN_CHANNEL(pinmap_function(pR, PinMap_PWM));
- 
+
   pwmTimer = new HardwareTimer(inst);
   pwmTimer->setMode(L.pwmCh, TIMER_OUTPUT_COMPARE_PWM1, PIN_PWM_L);
   pwmTimer->setMode(R.pwmCh, TIMER_OUTPUT_COMPARE_PWM1, PIN_PWM_R);
@@ -405,59 +310,59 @@ static void pwmInit()
   pwmTimer->setCaptureCompare(L.pwmCh, 0, RESOLUTION_12B_COMPARE_FORMAT);
   pwmTimer->setCaptureCompare(R.pwmCh, 0, RESOLUTION_12B_COMPARE_FORMAT);
   pwmTimer->resume();
- 
-  // direction pins start LOW (motors off)
+
   const uint32_t dirPins[] = { PIN_INA_L, PIN_INB_L, PIN_INA_R, PIN_INB_R };
   for (uint32_t p : dirPins) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
 }
- 
-/* ===================== Speed loop (runs at 100 Hz in the TIM5 interrupt) ===================== */
+
+/* ===================== PI speed loop (100 Hz, TIM5 ISR) ===================== */
 static void wheelControl(Wheel &w)
 {
-  // acceleration limiting
-  float step = MAX_ACCEL * DT;
+  // acceleration limit
+  bool slowing = fabsf(w.target) < fabsf(w.ramped) || w.target * w.ramped < 0;
+  float step = (slowing ? MAX_DECEL : MAX_ACCEL) * DT;
   w.ramped += clampf(w.target - w.ramped, -step, step);
- 
+
+  // fully stopped: release the motor
   if (w.target == 0 && fabsf(w.ramped) < 1e-3f && fabsf(w.speed) < 0.02f) {
     w.integ = 0;
-    motorApply(w, 0);           // release motor when stopped
+    motorApply(w, 0);
     return;
   }
+
   float err = w.ramped - w.speed;
   float ff  = w.ramped / WHEEL_VMAX;    // feed-forward
-  float p   = KP * err;                 // proportional
-  float u   = ff + p + w.integ;
-  // anti-windup: stop integrating when saturated
-  if (!((u >= DUTY_LIMIT && err > 0) || (u <= -DUTY_LIMIT && err < 0)))
+  float u   = ff + KP * err + w.integ;
+  if (!((u >= DUTY_LIMIT && err > 0) || (u <= -DUTY_LIMIT && err < 0)))   // anti-windup
     w.integ = clampf(w.integ + KI * err * DT, -0.5f, 0.5f);
-  motorApply(w, ff + p + w.integ);
- 
-  // Runaway protection: target is one way, encoder says the other, duty is high,
-  // for 0.3 s => encSign and motorSign don't match; stop immediately.
-  if (fabsf(w.ramped) > 0.05f && w.speed * w.ramped < 0 && fabsf(w.duty) > 0.6f) {
-    if (++w.bad > 30 && !encFault) encFault = (&w == &L) ? 'L' : 'R';
+  motorApply(w, ff + KP * err + w.integ);
+
+  // runaway: wheel clearly turning the wrong way at full effort for 0.5 s
+  bool rampDone = fabsf(w.target - w.ramped) < 1e-3f;
+  if (rampDone && fabsf(w.ramped) > 0.05f && w.speed * w.ramped < 0 &&
+      fabsf(w.speed) > RUNAWAY_SPD && fabsf(w.duty) > 0.6f) {
+    if (++w.bad > 50 && !encFault) encFault = (&w == &L) ? 'L' : 'R';
   } else {
     w.bad = 0;
   }
 }
- 
-// timer ISR: read encoders + run loop
+
 void controlISR()
 {
   encoderRead(L);
   encoderRead(R);
-  if (millis() - lastLoopMs > 200) {          // main loop is hung
+  if (millis() - lastLoopMs > DEADMAN_MS) {   // loop() hung
     closedLoop = false;
     motorApply(L, 0); motorApply(R, 0);
     return;
   }
   if (closedLoop) { wheelControl(L); wheelControl(R); }
 }
- 
-/* ===================== Motion API ===================== */
+
+/* ===================== Motion ===================== */
 static void resetWheel(Wheel &w) { w.integ = 0; w.target = 0; w.ramped = 0; w.bad = 0; }
- 
-// stop immediately
+
+// hard stop: motors off now
 void driveStop()
 {
   noInterrupts();
@@ -466,239 +371,137 @@ void driveStop()
   motorApply(L, 0); motorApply(R, 0);
   interrupts();
 }
- 
-// open-loop direct duty (for testing)
-void driveOpenLoop(float dl, float dr)
+
+// soft stop: ramp both wheels to 0
+void driveSoftStop()
 {
   noInterrupts();
-  closedLoop = false;
-  motorApply(L, dl); motorApply(R, dr);
+  L.target = 0; R.target = 0;
   interrupts();
 }
- 
-// v: forward speed (m/s), w: turn rate (rad/s, positive = left)
+
+// v forward m/s, w turn rad/s (positive = left)
 void driveTwist(float v, float w)
 {
-  w *= TURN_SIGN;                       // correct left/right direction
+  if (faulted) return;
+  w *= TURN_SIGN;
   float lim = 0.9f * WHEEL_VMAX;
-  // differential-drive kinematics
   float vl = clampf(v - w * TRACK_WIDTH_M / 2, -lim, lim);
   float vr = clampf(v + w * TRACK_WIDTH_M / 2, -lim, lim);
   noInterrupts();
   if (!closedLoop) {
     resetWheel(L); resetWheel(R);
-    L.ramped = L.speed; R.ramped = R.speed;   // bumpless transfer
+    L.ramped = L.speed; R.ramped = R.speed;   // bumpless start
     closedLoop = true;
   }
   L.target = vl; R.target = vr;
   interrupts();
 }
- 
-/* ===================== State machine ===================== */
-void enterState(State s)
-{
-  if (s == state) return;
-  state = s;
-  if (s != ST_MANUAL) { cmdV = cmdW = 0; driveStop(); }   // stop when leaving MANUAL
-  Serial.print("STATE -> "); Serial.println(stateName[s]);
-}
- 
-// motion char -> linear/angular speed
-bool decodeMotion(char c)
-{
-  switch (c) {
-    case 'w': cmdV =  CRUISE_V; cmdW = 0;       return true;   // forward
-    case 's': cmdV = -CRUISE_V; cmdW = 0;       return true;   // backward
-    case 'a': cmdV = 0;         cmdW =  TURN_W; return true;   // spin left
-    case 'd': cmdV = 0;         cmdW = -TURN_W; return true;   // spin right
-  }
-  return false;
-}
- 
-// Shared by keyboard and glove: execute one motion char (w/s/a/d)
-void applyMotion(char m)
-{
-  if (state == ST_SAFETY_STOP) return;
-  if (!decodeMotion(m)) return;
-  // Refuse a blocked direction; other directions still work (to escape tight spots)
-  static int8_t lastReported = -1;
-  int8_t b = blockingSensor(cmdV, cmdW);
-  if (b >= 0) {
-    if (b != lastReported) {            // print once per cause
-      Serial.print("MOVE REFUSED: "); Serial.print(TOF_NAME[b]); Serial.println(" blocked");
-      lastReported = b;
-    }
-    if (state == ST_MANUAL) enterState(ST_IDLE);
-    return;
-  }
-  lastReported = -1;
-  if (state != ST_MANUAL) enterState(ST_MANUAL);
-  driveTwist(cmdV, cmdW);
-}
- 
-/* ---------- From the glove (ESP32 UART) ---------- */
-static bool espValid(char c)
-{
-  return c == 'F' || c == 'B' || c == 'L' || c == 'R' || c == 'S';
-}
- 
-void handleEspCommand(char c)
+
+/* ===================== ESP32 commands ===================== */
+static bool espValid(char c) { return c == 'F' || c == 'B' || c == 'L' || c == 'R' || c == 'S'; }
+
+void handleCommand(char c)
 {
   lastCmdMs = millis();
-  if (c != lastEspCmd) {                    // print on change only, avoids 10 Hz spam
-    Serial.print("GLOVE: "); Serial.println(c);
-    lastEspCmd = c;
-  }
+  if (c == 'F' && frontBlocked) c = 'S';      // obstacle ahead: refuse forward
+  curCmd = c;
   switch (c) {
-    case 'F': applyMotion('w'); break;      // forward
-    case 'B': applyMotion('s'); break;      // backward
-    case 'L': applyMotion('a'); break;      // left
-    case 'R': applyMotion('d'); break;      // right
-    default:                                // 'S' stop
-      // Does not clear SAFETY_STOP and does not interrupt keyboard open-loop tests
-      if (state == ST_MANUAL) enterState(ST_IDLE);
-      break;
+    case 'F': driveTwist( CRUISE_V, 0);       break;
+    case 'B': driveTwist(-CRUISE_V, 0);       break;
+    case 'L': driveTwist(0,  TURN_W);         break;
+    case 'R': driveTwist(0, -TURN_W);         break;
+    default:  driveSoftStop();                break;   // 'S'
   }
 }
- 
-// Line parser: execute only one valid letter + '\n'; garbage lines count as S
+
+// accept exactly one valid letter per line; anything else counts as S
 void pollEsp()
 {
+  static char pending = '\0';
   while (EspSerial.available()) {
     char c = (char)EspSerial.read();
     if (c == '\r') continue;
     if (c == '\n') {
-      if (espValid(espPending))      handleEspCommand(espPending);
-      else if (espPending != '\0')   handleEspCommand('S');
-      espPending = '\0';
-    } else if (espPending == '\0' && espValid(c)) {
-      espPending = c;
+      if (espValid(pending))      handleCommand(pending);
+      else if (pending != '\0')   handleCommand('S');
+      pending = '\0';
+    } else if (pending == '\0' && espValid(c)) {
+      pending = c;
     } else {
-      espPending = '?';                     // mark line invalid
+      pending = '?';
     }
   }
 }
- 
-/* ---------- From PC USB (debug) ---------- */
-void handleUsbCommand(char c)
-{
-  if (c == '\r' || c == '\n') return;     // ignore Serial Monitor line endings
-  c = tolower(c);
-  lastCmdMs = millis();
-  if (state != ST_MANUAL) { Serial.print("RX: "); Serial.println(c); }
- 
-  if (c == 'p') { printOn = !printOn; return; }
-  if (c == 'x' || c == ' ') { if (state != ST_SAFETY_STOP) enterState(ST_IDLE); return; }
-  // SAFETY_STOP is only used for encoder faults
-  if (c == 'c') { if (state == ST_SAFETY_STOP) enterState(ST_IDLE); return; }
-  if (state == ST_SAFETY_STOP) return;
- 
-  // open-loop tests
-  if (c >= '1' && c <= '4') {
-    enterState(ST_TEST);
-    testStartMs = millis();
-    if      (c == '1') driveOpenLoop( 0.30f,  0.30f);   // both forward
-    else if (c == '2') driveOpenLoop(-0.30f, -0.30f);   // both backward
-    else if (c == '3') driveOpenLoop( 0.30f,  0.00f);   // left only
-    else               driveOpenLoop( 0.00f,  0.30f);   // right only
-    return;
-  }
-  applyMotion(c);
-}
- 
-// print target, speed, duty, counts for both wheels
-void printStatus()
-{
-  noInterrupts();
-  float lt = L.ramped, ls = L.speed, ld = L.duty; int32_t lc = L.total;
-  float rt = R.ramped, rs = R.speed, rd = R.duty; int32_t rc = R.total;
-  interrupts();
-  // ToF: distance per direction, * = blocked
-  char buf[240];
-  snprintf(buf, sizeof buf,
-    "%-11s L: tgt %5d spd %5d mm/s duty %4d%% cnt %7ld | R: tgt %5d spd %5d mm/s duty %4d%% cnt %7ld"
-    " | ToF F %4u%c B %4u%c L %4u%c R %4u%c",
-    stateName[state],
-    (int)(lt * 1000), (int)(ls * 1000), (int)(ld * 100), (long)lc,
-    (int)(rt * 1000), (int)(rs * 1000), (int)(rd * 100), (long)rc,
-    (unsigned)tofs[TOF_F].mm, tofs[TOF_F].blocked ? '*' : ' ',
-    (unsigned)tofs[TOF_B].mm, tofs[TOF_B].blocked ? '*' : ' ',
-    (unsigned)tofs[TOF_L].mm, tofs[TOF_L].blocked ? '*' : ' ',
-    (unsigned)tofs[TOF_R].mm, tofs[TOF_R].blocked ? '*' : ' ');
-  Serial.println(buf);
-  delay(100);
-}
- 
+
 /* ===================== setup / loop ===================== */
 void setup()
 {
   pinMode(LED_BUILTIN, OUTPUT);
   digitalWrite(LED_BUILTIN, LOW);
- 
-  Serial.begin(115200);      // PC (USB)
-  EspSerial.begin(115200);   // robot ESP32
-  delay(500);                // give Serial Monitor time to attach
-  Serial.println();
-  Serial.println("BOOT: serial OK");
- 
+
+  Serial.begin(115200);                 // USB: fault messages (+ distance if PRINT_DIST)
+  if (IWatchdog.isReset(true)) Serial.println("Last reset was caused by the watchdog");
+
+  EspSerial.begin(115200);
   pwmInit();
   encodersInit();
   driveStop();
- 
-  Serial.println("BOOT: motors + encoders OK");   // boot diagnostics
-  Serial.println("BOOT: starting I2C + ToF...");
-  Serial.flush();
-  Wire.begin();                         // I2C: D14 SDA / D15 SCL
-  Wire.setClock(400000);
-  for (uint8_t i = 0; i < TOF_N; i++)   // init the four sensors one by one
-    if (TOF_USE[i]) tofs[i].ok = tofInit(i);
-  Serial.println("BOOT: ToF init returned");
- 
+
+  i2cUnstick();                         // free the bus in case a slave was mid-byte at reset
+  Wire.begin();                         // D14 SDA / D15 SCL
+  Wire.setClock(I2C_CLOCK_HZ);
+  tofOk = tofInit();
+  Serial.println(tofOk ? "Front ToF ready" : "Front ToF not found (forward blocked, will retry)");
+
   lastLoopMs = millis();
-  // TIM5 interrupt drives the 100 Hz control loop
+  lastCmdMs  = millis();
   ctrlTimer = new HardwareTimer(TIM5);
   ctrlTimer->setOverflow(CONTROL_HZ, HERTZ_FORMAT);
   ctrlTimer->attachInterrupt(controlISR);
   ctrlTimer->resume();
- 
-  Serial.println();
-  Serial.println("Glove diff-drive ready. Glove F/B/L/R/S on PA10.");
-  Serial.println("USB debug: w/a/s/d move, x stop, 1-4 open-loop test, p print");
+
+  IWatchdog.begin(WDT_TIMEOUT_US);
+  Serial.println("Ready: waiting for F/B/L/R/S on PA10");
 }
- 
+
 void loop()
 {
-  lastLoopMs = millis();    // feed the deadman
-  pollTof();                // update distance
-  while (Serial.available()) handleUsbCommand((char)Serial.read());
+  IWatchdog.reload();
+  lastLoopMs = millis();
+
+  pollTof();
   pollEsp();
- 
-  uint32_t now = millis();
- 
-  // encoder-direction fault -> safety stop
-  if (encFault) {
-    char wch = encFault;
-    enterState(ST_SAFETY_STOP);
-    encFault = 0;
-    Serial.print("ENCODER FAULT: ");
-    Serial.print(wch == 'L' ? "LEFT" : "RIGHT");
-    Serial.println(" wheel encSign is wrong. Flip its encSign (6th value), re-flash. Send 'c' to clear.");
+
+  // obstacle appeared while driving forward -> ramp to a stop
+  if (curCmd == 'F' && frontBlocked) { driveSoftStop(); curCmd = 'S'; }
+
+  // link lost -> ramp to a stop
+  if (millis() - lastCmdMs > LINK_TIMEOUT_MS) { driveSoftStop(); curCmd = 'S'; }
+
+  // encoder runaway -> motors off until RESET
+  if (encFault && !faulted) {
+    faulted = true;
+    driveStop();
+    Serial.print("ENCODER FAULT on ");
+    Serial.print(encFault == 'L' ? "LEFT" : "RIGHT");
+    Serial.println(" wheel. Motors disabled, press RESET.");
   }
- 
-  // link timeout / obstacle check
-  if (state == ST_MANUAL) {
-    if (now - lastCmdMs > LINK_TIMEOUT_MS) { Serial.println("LINK TIMEOUT"); enterState(ST_IDLE); }
-    // Obstacle in the direction of motion -> stop; resumes automatically once clear
-    else if (blockingSensor(cmdV, cmdW) >= 0) enterState(ST_IDLE);
+
+  // optional distance print for tuning
+  if (PRINT_DIST) {
+    static uint32_t tPrint = 0;
+    if (millis() - tPrint >= 200) {
+      tPrint = millis();
+      if (!tofOk) Serial.println("front: no sensor");
+      else {
+        Serial.print("front: "); Serial.print(tofMm);
+        Serial.println(frontBlocked ? " mm  BLOCKED" : " mm");
+      }
+    }
   }
-  // open-loop test finished
-  if (state == ST_TEST && now - testStartMs > TEST_MS) enterState(ST_IDLE);
- 
-  // LED on while moving, off when stopped
-  digitalWrite(LED_BUILTIN, (state == ST_MANUAL || state == ST_TEST) ? HIGH : LOW);
- 
-  // periodic status print
-  static uint32_t tPrint = 0;
-  if (printOn && now - tPrint >= PRINT_MS) { tPrint = now; printStatus(); }
+
+  // LED: fast blink = fault, on = driving, off = stopped
+  if (faulted) digitalWrite(LED_BUILTIN, (millis() / 150) & 1);
+  else         digitalWrite(LED_BUILTIN, (L.target != 0 || R.target != 0) ? HIGH : LOW);
 }
- 
