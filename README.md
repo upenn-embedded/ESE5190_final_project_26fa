@@ -372,13 +372,13 @@ If you’ve never made a GitHub pages website before, you can follow this webpag
 
 ### 4. Conclusion
 
-## 4.1 Project Achievements
+#### 4.1 Project Achievements
 
 Our team developed a gesture-controlled assistive robot that integrates wearable sensing, wireless communication, embedded motor control, and obstacle detection. The system uses an IMU-equipped ESP32-S3 glove to recognize hand gestures and transmit motion commands through ESP-NOW. An STM32 microcontroller implements independent closed-loop PI speed controllers for the two drive wheels, while four ToF sensors provide directional obstacle detection.
 
 The gesture recognition system achieved 100% accuracy across 50 test trials, and the average system response latency was approximately 400 ms.
 
-## 4.2 Technical Challenges
+#### 4.2 Technical Challenges
 
 One of the major challenges was integrating wireless communication, real-time motor control, and multiple distance sensors into a single embedded system.
 
@@ -386,13 +386,13 @@ During system integration, we observed reduced responsiveness after introducing 
 
 Another challenge was distinguishing intentional user gestures from unintended hand movements. Excessive gesture sensitivity could result in unexpected robot motion.
 
-## 4.3 Lessons Learned
+#### 4.3 Lessons Learned
 
 This project demonstrated that successful embedded system development requires more than implementing individual hardware and software modules. Communication reliability, timing constraints, sensor integration, feedback control, and safety mechanisms must be considered together.
 
 We gained practical experience in hardware debugging, wireless communication, sensor interfacing, real-time firmware development, and closed-loop motor control. We also learned the importance of incremental integration and systematic validation against engineering requirements.
 
-## 4.4 Future Improvements
+#### 4.4 Future Improvements
 
 Future improvements will focus on enhancing system reliability, improving operational smoothness, and expanding the robot's autonomous capabilities.
 
