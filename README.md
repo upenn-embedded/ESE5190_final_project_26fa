@@ -386,11 +386,12 @@ During system integration, we observed reduced responsiveness after introducing 
 
 Another challenge was distinguishing intentional user gestures from unintended hand movements. Excessive gesture sensitivity could result in unexpected robot motion.
 
-#### 4.3 Lessons Learned
+#### 4.3 Reflection
+This project provided valuable insights into the challenges of developing a complete embedded robotic system. Although individual hardware and software modules performed well during isolated testing, integrating wireless communication, sensor processing, and real-time motor control introduced unexpected timing and reliability issues.
 
-This project demonstrated that successful embedded system development requires more than implementing individual hardware and software modules. Communication reliability, timing constraints, sensor integration, feedback control, and safety mechanisms must be considered together.
+Through the debugging process, we realized that system reliability and responsiveness are just as important as functional performance. In particular, integrating multiple ToF sensors highlighted the importance of efficient resource management, non-blocking communication, and systematic testing.
 
-We gained practical experience in hardware debugging, wireless communication, sensor interfacing, real-time firmware development, and closed-loop motor control. We also learned the importance of incremental integration and systematic validation against engineering requirements.
+If we were to restart this project, we would prioritize incremental system integration, establish more comprehensive validation procedures early in development, and conduct continuous reliability testing throughout the design process. Overall, this experience strengthened our understanding of embedded system design and the importance of balancing functionality, performance, reliability, and safety in practical robotics applications.
 
 #### 4.4 Future Improvements
 
