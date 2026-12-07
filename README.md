@@ -419,3 +419,40 @@ Future improvements will focus on enhancing system reliability, improving operat
 - **Autonomous Navigation:** Combine camera-based perception with ToF distance measurements to support sensor fusion, environmental awareness, path planning, and autonomous navigation.
 
 Overall, the project demonstrates the feasibility of a wearable gesture-controlled robotic system. By improving system reliability and incorporating computer vision and autonomous navigation, the robot could evolve from a manually controlled prototype into a more intelligent, adaptable, and practical assistive robotics platform capable of operating in real-world environments.
+
+### 5. References
+
+[1] Adafruit Industries, "Adafruit ESP32-S3 Feather,"
+[Online]. Available:
+https://learn.adafruit.com/adafruit-esp32-s3-feather
+
+[2] Espressif Systems, "ESP-NOW Programming Guide
+for ESP32-S3," [Online]. Available:
+https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/network/esp_now.html
+
+[3] STMicroelectronics, "LSM6DSO: 6-Axis Inertial
+Measurement Unit," Datasheet. [Online]. Available:
+https://www.st.com/en/mems-and-sensors/lsm6dso.html
+
+[4] STMicroelectronics, "NUCLEO-F411RE Development
+Board," [Online]. Available:
+https://www.st.com/en/evaluation-tools/nucleo-f411re.html
+
+[5] STMicroelectronics, "STM32F411xC/E Advanced
+Arm-Based 32-bit MCUs," Reference Manual RM0383.
+[Online]. Available:
+https://www.st.com/en/microcontrollers-microprocessors/stm32f411re.html
+
+[6] STMicroelectronics, "VL53L4CD Time-of-Flight
+High-Accuracy Low-Power Proximity Sensor,"
+Datasheet. [Online]. Available:
+https://www.st.com/en/imaging-and-photonics-solutions/vl53l4cd.html
+
+[7] Texas Instruments, "TCA9548A Low-Voltage
+8-Channel I2C Switch with Reset," Datasheet.
+[Online]. Available:
+https://www.ti.com/product/TCA9548A
+
+[8] Espressif Systems, "Arduino-ESP32 Documentation,"
+[Online]. Available:
+https://docs.espressif.com/projects/arduino-esp32/en/latest/
