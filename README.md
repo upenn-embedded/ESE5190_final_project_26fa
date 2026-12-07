@@ -352,6 +352,9 @@ If you’ve never made a GitHub pages website before, you can follow this webpag
 
 ### 2. Images
 
+![Robot View 1](Images/robot_1.jpg)
+
+![Robot View 2](Images/robot_2.jpg)
 ### 3. Results
 
 #### 3.1 Software Requirements Specification (SRS) Results
