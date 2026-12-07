@@ -369,4 +369,37 @@ If you’ve never made a GitHub pages website before, you can follow this webpag
 
 ### 4. Conclusion
 
+## 4.1 Project Achievements
+
+Our team developed a gesture-controlled assistive robot that integrates wearable sensing, wireless communication, embedded motor control, and obstacle detection. The system uses an IMU-equipped ESP32-S3 glove to recognize hand gestures and transmit motion commands through ESP-NOW. An STM32 microcontroller implements independent closed-loop PI speed controllers for the two drive wheels, while four ToF sensors provide directional obstacle detection.
+
+The gesture recognition system achieved 100% accuracy across 50 test trials, and the average system response latency was approximately 400 ms.
+
+## 4.2 Technical Challenges
+
+One of the major challenges was integrating wireless communication, real-time motor control, and multiple distance sensors into a single embedded system.
+
+During system integration, we observed reduced responsiveness after introducing ToF sensor processing. Extended operation also occasionally resulted in the STM32 becoming unresponsive, requiring a system reset. These issues highlighted the importance of execution timing, non-blocking peripheral communication, interrupt management, and system-level reliability testing.
+
+Another challenge was distinguishing intentional user gestures from unintended hand movements. Excessive gesture sensitivity could result in unexpected robot motion.
+
+## 4.3 Lessons Learned
+
+This project demonstrated that successful embedded system development requires more than implementing individual hardware and software modules. Communication reliability, timing constraints, sensor integration, feedback control, and safety mechanisms must be considered together.
+
+We gained practical experience in hardware debugging, wireless communication, sensor interfacing, real-time firmware development, and closed-loop motor control. We also learned the importance of incremental integration and systematic validation against engineering requirements.
+
+## 4.4 Future Improvements
+
+Future improvements will focus on enhancing system reliability, improving operational smoothness, and expanding the robot's autonomous capabilities.
+
+- **Gesture Recognition:** Improve gesture recognition robustness through adaptive thresholds and filtering to reduce unintended motion commands.
+- **ToF Sensor Reliability:** Improve the reliability and coordination of all four ToF sensors through optimized sensor polling, non-blocking communication, and error recovery mechanisms, ensuring consistent obstacle detection without compromising system responsiveness.
+- **System Reliability:** Conduct extended-duration testing and optimize firmware execution to ensure stable and continuous operation.
+- **Computer Vision:** Integrate an onboard camera and computer vision algorithms to enable automatic obstacle recognition and intelligent obstacle avoidance.
+- **Human Following:** Implement person detection and tracking algorithms to allow the robot to autonomously follow a designated user.
+- **Autonomous Navigation:** Combine camera-based perception with ToF distance measurements to support environmental awareness, path planning, and autonomous navigation.
+
+Overall, the project demonstrates the feasibility of a wearable gesture-controlled robotic system. By improving system reliability and incorporating computer vision and autonomous navigation, the robot could evolve into a more intelligent, adaptable, and practical assistive robotics platform capable of operating in real-world environments.
+
 ## References
