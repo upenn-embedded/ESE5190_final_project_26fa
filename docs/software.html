@@ -19,57 +19,137 @@
     </header>
     <main>
       <a class="back" href="index.html">Back to home</a>
-      <section>
-        <h2>Software Requirements Specification</h2>
-        <p>
-          Editable draft requirements. Record measured results before marking a
-          requirement as verified.
-        </p>
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Requirement</th>
-              <th>Validation</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>SRS-01</td>
-              <td>
-                Recognize forward, backward, left, right, and stop commands.
-              </td>
-              <td>
-                At least 30 trials per movement command; target ≥90% accuracy.
-                Not yet recorded.
-              </td>
-            </tr>
-            <tr>
-              <td>SRS-02</td>
-              <td>
-                Transfer commands from the wireless receiver to STM32 over UART.
-              </td>
-              <td>Capture and compare command logs.</td>
-            </tr>
-            <tr>
-              <td>SRS-03</td>
-              <td>Select stop on communication timeout.</td>
-              <td>Interrupt communication and record stop behavior.</td>
-            </tr>
-          </tbody>
-        </table>
-        <h3>Implementation notes</h3>
-        <p>
-          Add your firmware architecture, command format, source links, and
-          build instructions here.
-        </p>
-      </section>
+
+    <section>
+      <h2>Software Requirements and Validation</h2>
+      <p>
+        We tested how Atlas recognizes gestures, responds to commands,
+        controls its wheels, and handles unsafe conditions.
+      </p>
+
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">ID</th>
+            <th scope="col">Requirement</th>
+            <th scope="col">Test method</th>
+            <th scope="col">Measured result and evidence</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">SRS-01</th>
+            <td>
+              Recognize at least four gestures with at least 90% accuracy
+              in controlled tests.
+            </td>
+            <td>
+              Calibrate the glove on a flat surface. Test each movement
+              gesture 30 times, returning to neutral between trials.
+              Compare the intended command with the receiver output.
+            </td>
+            <td>
+              <strong>Passed.</strong> Forward, backward, left, and right
+              each scored 30 out of 30 (100%). Receiver captures:
+              <a href="assets/forward.jpg">forward</a>,
+              <a href="assets/backward.jpg">backward</a>,
+              <a href="assets/left.jpg">left</a>, and
+              <a href="assets/right.jpg">right</a>.
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row">SRS-02</th>
+            <td>
+              Begin the commanded movement within 500 ms of gesture detection.
+            </td>
+            <td>
+              Use timestamped logs or video to measure the delay from
+              gesture detection to the start of wheel movement.
+            </td>
+            <td>
+              <strong>Partially documented.</strong> The mean delay was
+              400 ms. The maximum delay is needed to verify the 500 ms
+              limit across all trials.
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row">SRS-03</th>
+            <td>
+              Implement IDLE, MANUAL, and SAFETY_STOP states. Keep motor
+              outputs disabled in IDLE and SAFETY_STOP.
+            </td>
+            <td>
+              Trigger each state transition and check both the resulting
+              controller state and the motor output.
+            </td>
+            <td>
+              <strong>Passed in the MVP report.</strong> 30 out of 30
+              cases passed.
+              <!-- Add the state-transition log or test video here. -->
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row">SRS-04</th>
+            <td>
+              Use independent closed-loop speed control for both wheels.
+            </td>
+            <td>
+              Command several wheel speeds and compare the measured
+              steady-state speeds from the encoders with the setpoints.
+            </td>
+            <td>
+              <strong>Pending.</strong> The allowable speed error and
+              measured errors for each wheel are still to be documented.
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row">SRS-06</th>
+            <td>
+              Stop automatically when the robot detects an unsafe
+              obstacle condition.
+            </td>
+            <td>
+              Approach an obstacle from each monitored direction. Record
+              the distance that triggers stopping and the clearance
+              after the robot stops.
+            </td>
+            <td>
+              <strong>Pending.</strong> The stop threshold, minimum
+              clearance, and measured results are still to be documented.
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row">SRS-07</th>
+            <td>
+              Disable motor commands within 500 ms of losing valid
+              wireless communication.
+            </td>
+            <td>
+              Interrupt the ESP-NOW link while Atlas is moving and
+              measure the time until motor commands are disabled.
+            </td>
+            <td>
+              <strong>Passed.</strong> The Sprint 2 delays were 390, 400,
+              and 395 ms. The MVP report recorded a maximum of 450 ms
+              across 10 trials. Sprint 2 evidence:
+              <a href="assets/sprint2-wireless-timeout.png">capture 1</a>
+              and
+              <a href="assets/sprint2-wireless-timeout2.png">capture 2</a>.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
 
       <section>
         <h2>More Information</h2>
         <nav class="links" aria-label="Project documentation">
           <a href="index.html"> Home Page</a>
-          <a href="system.html">System Diagram</a>
           <a href="hardware.html">Hardware Requirements</a>
         </nav>
       </section>
