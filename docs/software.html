@@ -139,6 +139,92 @@
       </table>
     </section>
 
+
+  <section id="proof">
+  <h2>Proof</h2>
+
+  <article id="proof-srs-01">
+    <h3>SRS-01 — Gesture Recognition</h3>
+    <p>
+      We tested forward, backward, left, and right 30 times each,
+      returning the glove to neutral between trials. The receiver
+      recognized all 120 commands correctly. Each gesture achieved
+      100% accuracy and met the 90% requirement.
+    </p>
+
+    <figure>
+      <a href="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/forward.jpg">
+        <img
+          src="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/forward.jpg"
+          alt="Receiver serial output for the forward gesture"
+          loading="lazy"
+        />
+      </a>
+      <figcaption>Receiver output during the forward gesture test.</figcaption>
+    </figure>
+
+    <figure>
+      <a href="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/left.jpg">
+        <img
+          src="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/left.jpg"
+          alt="Receiver serial output for the left gesture"
+          loading="lazy"
+        />
+      </a>
+      <figcaption>Receiver output during the left gesture test.</figcaption>
+    </figure>
+  </article>
+
+  <article id="proof-srs-03">
+    <h3>SRS-03 — Controller State Transitions</h3>
+    <p>
+      We triggered transitions between <code>IDLE</code>,
+      <code>MANUAL</code>, and <code>SAFETY_STOP</code> and checked the
+      controller state and motor output. The MVP test record reports
+      that all 30 cases passed.
+    </p>
+    <p>
+      <a href="https://github.com/upenn-embedded/ESE5190_final_project_26fa#testing-and-verification">
+        View the README test record
+      </a>
+    </p>
+  </article>
+
+  <article id="proof-srs-07">
+    <h3>SRS-07 — Communication-Loss Stop</h3>
+    <p>
+      We shut off the glove controller while Atlas was moving and
+      measured the time until the wheels stopped. The three Sprint 2
+      trials took 390 ms, 400 ms, and 395 ms. The MVP test record
+      reports a maximum delay of 450 ms across 10 trials, within the
+      500 ms requirement.
+    </p>
+
+    <figure>
+      <a href="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/sprint2-wireless-timeout.png">
+        <img
+          src="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/sprint2-wireless-timeout.png"
+          alt="First timing capture from the wireless-link loss test"
+          loading="lazy"
+        />
+      </a>
+      <figcaption>Sprint 2 wireless-loss timing capture 1.</figcaption>
+    </figure>
+
+    <figure>
+      <a href="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/sprint2-wireless-timeout2.png">
+        <img
+          src="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/sprint2-wireless-timeout2.png"
+          alt="Second timing capture from the wireless-link loss test"
+          loading="lazy"
+        />
+      </a>
+      <figcaption>Sprint 2 wireless-loss timing capture 2.</figcaption>
+    </figure>
+  </article>
+</section>
+
+
       <section>
         <h2>More Sections</h2>
         <nav class="links" aria-label="Project documentation">
