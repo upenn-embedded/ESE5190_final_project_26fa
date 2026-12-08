@@ -278,6 +278,14 @@ video {
   background: #222;
 }
 
+.diagram {
+  display: block;
+  width: 100%;
+  max-width: 700px;
+  height: auto;
+  margin: 0 auto;
+}
+
 
 @media (max-width: 600px) {
   header {
