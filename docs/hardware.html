@@ -9,6 +9,26 @@
     />
     <title>Hardware Requirements | Gesture-Controlled Robot</title>
     <link rel="stylesheet" href="style.css" />
+    <style>
+      #proof article + article {
+        margin-top: 28px;
+        padding-top: 24px;
+        border-top: 1px solid #ddd;
+      }
+
+      #proof figure {
+        max-width: 540px;
+        margin: 20px auto;
+      }
+
+      #proof figure img {
+        width: auto;
+        max-width: 100%;
+        height: auto;
+        max-height: 480px;
+        margin-inline: auto;
+      }
+    </style>
   </head>
 
   <body>
@@ -50,7 +70,6 @@
             gave estimated speeds of 0.526 m/s for the left wheel and
             0.533 m/s for the right wheel. Both wheels were off the ground.
             The floor speed and steering tests are still pending.
-            <a href="assets/sprint2-wheel-rpm.png">Wheel speed measurement</a>
           </td>
         </tr>
 
@@ -114,8 +133,6 @@
             <td>
               <strong>Passed in the Sprint 1 test.</strong> The receiver
               recorded all 5 expected commands at 119 ft (about 36 m).
-              <a href="assets/HRS1.jpg">Test capture 1</a> and
-              <a href="assets/HRS2.jpg">test capture 2</a>.
             </td>
           </tr>
 
@@ -166,6 +183,54 @@
       </table>
     </section>
 
+
+      <section id="proof">
+        <h2>Proof</h2>
+
+        <article id="proof-hrs-01">
+          <h3>HRS-01 — Wheel Speed Bench Test</h3>
+          <p>
+            We measured the rotational speed of both 108 mm wheels while they
+            were off the ground. We used the wheel circumference to convert
+            RPM to estimated linear speed.
+          </p>
+          <p>
+            <strong>Result.</strong> The calculated speeds were 0.526 m/s for
+            the left wheel and 0.533 m/s for the right wheel. Level-ground
+            speed and steering still require a driving test.
+          </p>
+          <figure>
+            <a href="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/sprint2-wheel-rpm.png">
+              <img src="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/sprint2-wheel-rpm.png" alt="Wheel RPM measurement from the Sprint 2 bench test" loading="lazy" />
+            </a>
+            <figcaption>Sprint 2 wheel-speed measurement used to estimate linear speed.</figcaption>
+          </figure>
+        </article>
+
+        <article id="proof-hrs-05">
+          <h3>HRS-05 — Wireless Operating Range</h3>
+          <p>
+            We separated the glove and receiver by 119 ft (about 36 m) along an
+            unobstructed path, sent five commands, and checked the receiver output.
+          </p>
+          <p>
+            <strong>Result.</strong> The receiver recorded all five commands at
+            119 ft, exceeding the 3 m minimum range.
+          </p>
+          <figure>
+            <a href="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/HRS1.jpg">
+              <img src="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/HRS1.jpg" alt="First Arduino IDE screenshot from the wireless range test" loading="lazy" />
+            </a>
+            <figcaption>Wireless range test capture 1.</figcaption>
+          </figure>
+          <figure>
+            <a href="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/HRS2.jpg">
+              <img src="https://raw.githubusercontent.com/upenn-embedded/ESE5190_final_project_26fa/main/Images/HRS2.jpg" alt="Second Arduino IDE screenshot from the wireless range test" loading="lazy" />
+            </a>
+            <figcaption>Wireless range test capture 2.</figcaption>
+          </figure>
+        </article>
+      </section>
 
       <section>
         <h2>More Sections</h2>
