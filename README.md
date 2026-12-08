@@ -12,7 +12,7 @@
 
 **GitHub Repository URL:** https://github.com/upenn-embedded/ESE5190_final_project_26fa
 
-**GitHub Pages Website URL:** [for final submission]*
+**GitHub Pages Website URL:** https://upenn-embedded.github.io/ESE5190_final_project_26fa/index.html
 
 ## Final Project Proposal
 
