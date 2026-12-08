@@ -288,13 +288,13 @@ video {
 
 
 #gallery .photo-gallery {
-  --gallery-width: 760px;
-  --photo-height: 340px;
+  --gallery-width: 640px;
+  --photo-height: 500px;
 
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-  max-width: var(--gallery-width);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px;
+  max-width: min(var(--gallery-width), 88vw);
   margin: 24px auto 0;
 }
 
@@ -304,9 +304,11 @@ video {
 
 #gallery .photo-card img {
   display: block;
-  width: 100%;
-  height: var(--photo-height);
-  object-fit: contain;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: min(var(--photo-height), 68vh);
+  margin: 0 auto;
 }
 
 #gallery .photo-card figcaption {
@@ -323,9 +325,6 @@ video {
 }
 
 @media (max-width: 600px) {
-  #gallery .photo-gallery {
-    grid-template-columns: 1fr;
-  }
   header {
     padding: 36px 20px;
   }
