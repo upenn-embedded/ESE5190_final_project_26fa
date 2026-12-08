@@ -125,159 +125,35 @@
  
       <section id="conclusion">
         <h2>Conclusion</h2>
-      
-        <p>
-          Our team successfully developed a gesture-controlled assistive robot that
-          integrates wearable sensing, wireless communication, embedded motor
-          control, and obstacle detection. The system uses an IMU-equipped ESP32-S3
-          glove to recognize hand gestures and transmit motion commands through
-          ESP-NOW. An STM32 microcontroller implements independent closed-loop PI
-          speed controllers for the two drive wheels, while four ToF sensors provide
-          directional obstacle detection.
-        </p>
-      
-        <p>
-          The gesture recognition system achieved 100% accuracy across 50 test
-          trials, and the average system response latency was approximately 400 ms.
-        </p>
-      
-        <p>
-          We are particularly proud of successfully integrating multiple hardware and
-          software components into a functional robotic system. The high gesture
-          recognition accuracy, wireless communication, and closed-loop motor
-          control demonstrate the effectiveness of our system design. Transforming
-          our initial concept into a working physical prototype was one of the most
-          rewarding accomplishments of this project.
-        </p>
-      
-        <p>
-          One of the major challenges was integrating wireless communication,
-          real-time motor control, and multiple distance sensors into a single
-          embedded system.
-        </p>
-      
-        <p>
-          During system integration, we encountered several unexpected obstacles.
-          We observed reduced responsiveness after introducing ToF sensor
-          processing. Extended operation also occasionally resulted in the STM32
-          becoming unresponsive, requiring a system reset. These issues highlighted
-          the importance of execution timing, non-blocking peripheral communication,
-          interrupt management, and system-level reliability testing.
-        </p>
-      
-        <p>
-          Another challenge was distinguishing intentional user gestures from
-          unintended hand movements. Excessive gesture sensitivity could result in
-          unexpected robot motion, highlighting the need for more robust gesture
-          recognition and filtering.
-        </p>
-      
-        <p>
-          Throughout the development process, we had to adapt our implementation and
-          debugging approaches to address these challenges. We reduced excessive
-          serial debugging output, investigated communication and sensor-processing
-          bottlenecks, and evaluated gesture filtering and recognition thresholds.
-          We also used hardware timer interrupts to maintain a fixed motor control
-          frequency independently of the main processing loop. These engineering
-          decisions helped us better understand the importance of timing management
-          and resource allocation in embedded systems.
-        </p>
-      
-        <p>
-          This project provided valuable insights into the challenges of developing a
-          complete embedded robotic system. Although individual hardware and software
-          modules performed well during isolated testing, integrating wireless
-          communication, sensor processing, and real-time motor control introduced
-          unexpected timing and reliability issues.
-        </p>
-      
-        <p>
-          Through the debugging process, we realized that system reliability and
-          responsiveness are just as important as functional performance. In
-          particular, integrating multiple ToF sensors highlighted the importance of
-          efficient resource management, non-blocking communication, and systematic
-          testing. We learned that adding new functionalities can introduce
-          unintended interactions between system components, potentially affecting
-          the performance of previously functional modules.
-        </p>
-      
-        <p>
-          Beyond theoretical knowledge, we gained hands-on experience in hardware
-          debugging, embedded firmware development, sensor interfacing, wireless
-          communication, real-time processing, and closed-loop feedback control.
-          We also developed a stronger understanding of how to identify system
-          bottlenecks, evaluate engineering trade-offs, and systematically
-          troubleshoot complex hardware-software interactions.
-        </p>
-      
-        <p>
-          If we were to restart this project, we would prioritize incremental system
-          integration, establish more comprehensive validation procedures earlier in
-          development, and conduct extended-duration reliability testing throughout
-          the design process. We would also allocate more time to optimizing sensor
-          communication and evaluating system performance under different operating
-          conditions before integrating additional functionalities.
-        </p>
-      
-        <p>
-          Overall, this experience strengthened our understanding of embedded system
-          design and taught us the importance of balancing functionality,
-          performance, reliability, and safety in practical robotics applications.
-        </p>
-      
-        <p>
-          Future improvements will focus on enhancing system reliability, improving
-          operational smoothness, and expanding the robot's autonomous capabilities.
-        </p>
-      
-        <ul>
-          <li>
-            <strong>Gesture Recognition</strong><br />
-            Improve gesture recognition robustness through adaptive thresholds and
-            filtering to reduce unintended motion commands and provide a more intuitive
-            user experience.
-          </li>
-          <li>
-            <strong>ToF Sensor Reliability</strong><br />
-            Improve the reliability and coordination of all four ToF sensors through
-            optimized sensor polling, non-blocking communication, and error recovery
-            mechanisms, ensuring consistent obstacle detection without compromising
-            system responsiveness.
-          </li>
-          <li>
-            <strong>System Reliability</strong><br />
-            Conduct extended-duration testing, optimize firmware execution, and improve
-            error-handling mechanisms to ensure stable, smooth, and continuous
-            operation.
-          </li>
-          <li>
-            <strong>Computer Vision</strong><br />
-            Integrate an onboard camera and computer vision algorithms to enable
-            automatic obstacle recognition, environmental perception, and intelligent
-            obstacle avoidance.
-          </li>
-          <li>
-            <strong>Human Following</strong><br />
-            Implement person detection and tracking algorithms to allow the robot to
-            autonomously follow a designated user, reducing the need for continuous
-            manual gesture control.
-          </li>
-          <li>
-            <strong>Autonomous Navigation</strong><br />
-            Combine camera-based perception with ToF distance measurements to support
-            sensor fusion, environmental awareness, path planning, and autonomous
-            navigation.
-          </li>
-        </ul>
-      
-        <p>
-          Overall, the project demonstrates the feasibility of a wearable
-          gesture-controlled robotic system. By improving system reliability and
-          incorporating computer vision and autonomous navigation, the robot could
-          evolve from a manually controlled prototype into a more intelligent,
-          adaptable, and practical assistive robotics platform capable of operating
-          in real-world environments.
-        </p>
+          <div style="white-space: pre-wrap;">Our team successfully developed a gesture-controlled assistive robot that integrates wearable sensing, wireless communication, embedded motor control, and obstacle detection. The system uses an IMU-equipped ESP32-S3 glove to recognize hand gestures and transmit motion commands through ESP-NOW. An STM32 microcontroller implements independent closed-loop PI speed controllers for the two drive wheels, while four ToF sensors provide directional obstacle detection.
+
+            The gesture recognition system achieved 100% accuracy across 50 test trials, and the average system response latency was approximately 400 ms.
+            
+            We are particularly proud of successfully integrating multiple hardware and software components into a functional robotic system. The high gesture recognition accuracy, wireless communication, and closed-loop motor control demonstrate the effectiveness of our system design. Transforming our initial concept into a working physical prototype was one of the most rewarding accomplishments of this project.
+            One of the major challenges was integrating wireless communication, real-time motor control, and multiple distance sensors into a single embedded system.
+            
+            During system integration, we encountered several unexpected obstacles. We observed reduced responsiveness after introducing ToF sensor processing. Extended operation also occasionally resulted in the STM32 becoming unresponsive, requiring a system reset. These issues highlighted the importance of execution timing, non-blocking peripheral communication, interrupt management, and system-level reliability testing.
+            
+            Another challenge was distinguishing intentional user gestures from unintended hand movements. Excessive gesture sensitivity could result in unexpected robot motion, highlighting the need for more robust gesture recognition and filtering.
+            
+            Throughout the development process, we had to adapt our implementation and debugging approaches to address these challenges. We reduced excessive serial debugging output, investigated communication and sensor-processing bottlenecks, and evaluated gesture filtering and recognition thresholds. We also used hardware timer interrupts to maintain a fixed motor control frequency independently of the main processing loop. These engineering decisions helped us better understand the importance of timing management and resource allocation in embedded systems.
+            This project provided valuable insights into the challenges of developing a complete embedded robotic system. Although individual hardware and software modules performed well during isolated testing, integrating wireless communication, sensor processing, and real-time motor control introduced unexpected timing and reliability issues.
+            
+            Through the debugging process, we realized that system reliability and responsiveness are just as important as functional performance. In particular, integrating multiple ToF sensors highlighted the importance of efficient resource management, non-blocking communication, and systematic testing. We learned that adding new functionalities can introduce unintended interactions between system components, potentially affecting the performance of previously functional modules.
+            
+            Beyond theoretical knowledge, we gained hands-on experience in hardware debugging, embedded firmware development, sensor interfacing, wireless communication, real-time processing, and closed-loop feedback control. We also developed a stronger understanding of how to identify system bottlenecks, evaluate engineering trade-offs, and systematically troubleshoot complex hardware-software interactions.
+            
+            If we were to restart this project, we would prioritize incremental system integration, establish more comprehensive validation procedures earlier in development, and conduct extended-duration reliability testing throughout the design process. We would also allocate more time to optimizing sensor communication and evaluating system performance under different operating conditions before integrating additional functionalities.
+            
+            Overall, this experience strengthened our understanding of embedded system design and taught us the importance of balancing functionality, performance, reliability, and safety in practical robotics applications.
+            Future improvements will focus on enhancing system reliability, improving operational smoothness, and expanding the robot's autonomous capabilities.
+            - Gesture Recognition: Improve gesture recognition robustness through adaptive thresholds and filtering to reduce unintended motion commands and provide a more intuitive user experience.
+            - ToF Sensor Reliability: Improve the reliability and coordination of all four ToF sensors through optimized sensor polling, non-blocking communication, and error recovery mechanisms, ensuring consistent obstacle detection without compromising system responsiveness.
+            - System Reliability: Conduct extended-duration testing, optimize firmware execution, and improve error-handling mechanisms to ensure stable, smooth, and continuous operation.
+            - Computer Vision: Integrate an onboard camera and computer vision algorithms to enable automatic obstacle recognition, environmental perception, and intelligent obstacle avoidance.
+            - Human Following: Implement person detection and tracking algorithms to allow the robot to autonomously follow a designated user, reducing the need for continuous manual gesture control.
+            - Autonomous Navigation: Combine camera-based perception with ToF distance measurements to support sensor fusion, environmental awareness, path planning, and autonomous navigation.
+            Overall, the project demonstrates the feasibility of a wearable gesture-controlled robotic system. By improving system reliability and incorporating computer vision and autonomous navigation, the robot could evolve from a manually controlled prototype into a more intelligent, adaptable, and practical assistive robotics platform capable of operating in real-world environments.</div>
       </section>
 
 
