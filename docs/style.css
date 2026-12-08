@@ -287,7 +287,45 @@ video {
 }
 
 
+#gallery .photo-gallery {
+  --gallery-width: 760px;
+  --photo-height: 340px;
+
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  max-width: var(--gallery-width);
+  margin: 24px auto 0;
+}
+
+#gallery .photo-card {
+  margin: 0;
+}
+
+#gallery .photo-card img {
+  display: block;
+  width: 100%;
+  height: var(--photo-height);
+  object-fit: contain;
+}
+
+#gallery .photo-card figcaption {
+  margin-top: 12px;
+  text-align: center;
+}
+
+#gallery .photo-card h3 {
+  margin: 0 0 6px;
+}
+
+#gallery .photo-card p {
+  margin: 0;
+}
+
 @media (max-width: 600px) {
+  #gallery .photo-gallery {
+    grid-template-columns: 1fr;
+  }
   header {
     padding: 36px 20px;
   }
