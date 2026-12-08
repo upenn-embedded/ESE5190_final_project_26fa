@@ -345,30 +345,47 @@ and hardware requirements.
 
 ## Final Report
 
-Don't forget to make the GitHub pages public website!
-If you’ve never made a GitHub pages website before, you can follow this webpage (though, substitute your final project repository for the GitHub username one in the quickstart guide):  [https://docs.github.com/en/pages/quickstart](https://docs.github.com/en/pages/quickstart)
+[Atlas project website](https://upenn-embedded.github.io/ESE5190_final_project_26fa/)
 
 ### 1. Video
+
+[Watch the Atlas final demonstration on YouTube](https://www.youtube.com/shorts/FD77wG5EsN4). The video shows glove-controlled driving and the robot's obstacle-stop response.
 
 ### 2. Images
 
 ![Robot View 1](Images/robot_1.jpg)
 
 ![Robot View 2](Images/robot_2.jpg)
+
 ### 3. Results
 
 #### 3.1 Software Requirements Specification (SRS) Results
 
-| ID     | Description                                                                                               | Validation Outcome                                                                          |
-| ------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| SRS-01 | The IMU 3-axis acceleration will be measured with 16-bit depth every 100 milliseconds +/-10 milliseconds. | Confirmed, logged output from the MCU is saved to "validation" folder in GitHub repository. |
+See the [Software validation page](https://upenn-embedded.github.io/ESE5190_final_project_26fa/software.html) for test procedures and the [Proof section](https://upenn-embedded.github.io/ESE5190_final_project_26fa/software.html#proof) for screenshots and test records.
+
+| ID | Requirement | Result and evidence |
+| --- | --- | --- |
+| SRS-01 | Recognize at least four gestures with at least 90% accuracy. | **Passed.** In the Sprint 1 test, forward, backward, left, and right each scored 30/30, for 120/120 correct recognitions. [Receiver screenshots](https://upenn-embedded.github.io/ESE5190_final_project_26fa/software.html#proof-srs-01) |
+| SRS-02 | Start the commanded movement within 500 ms of gesture detection. | The mean delay was **400 ms**. The maximum delay is still needed to verify the 500 ms limit across trials. |
+| SRS-03 | Implement IDLE, MANUAL, and SAFETY_STOP, with motor outputs disabled in IDLE and SAFETY_STOP. | **Passed.** The MVP test record reports **30/30** cases passed after checking state transitions and motor outputs. [Test record](https://upenn-embedded.github.io/ESE5190_final_project_26fa/software.html#proof-srs-03) |
+| SRS-04 | Control both drive wheels independently using closed-loop speed feedback. | The website reports **less than 10%** speed error. The per-wheel setpoints and measured speeds are still needed to reproduce the comparison. |
+| SRS-06 | Stop automatically when the robot detects an unsafe obstacle condition. | **Demonstrated.** Atlas stopped in the [final demo](https://www.youtube.com/shorts/FD77wG5EsN4). Trigger distances and stopping clearances by direction are still needed to quantify performance. |
+| SRS-07 | Disable motor commands within 500 ms of valid wireless communication being lost. | **Passed.** Sprint 2 delays were **390 ms, 400 ms, and 395 ms**. The MVP test reported a maximum of **450 ms** across **10 trials**. [Timing captures](https://upenn-embedded.github.io/ESE5190_final_project_26fa/software.html#proof-srs-07) |
 
 #### 3.2 Hardware Requirements Specification (HRS) Results
 
-| ID     | Description                                                                                                                        | Validation Outcome                                                                                                      |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| HRS-01 | A distance sensor shall be used for obstacle detection. The sensor shall detect obstacles at a maximum distance of at least 10 cm. | Confirmed, sensed obstacles up to 15cm. Video in "validation" folder, shows tape measure and logged output to terminal. |
-|        |                                                                                                                                    |                                                                                                                         |
+See the [Hardware validation page](https://upenn-embedded.github.io/ESE5190_final_project_26fa/hardware.html) for test procedures and the [Proof section](https://upenn-embedded.github.io/ESE5190_final_project_26fa/hardware.html#proof) for the wheel-speed and wireless-range screenshots.
+
+| ID | Requirement | Result and evidence |
+| --- | --- | --- |
+| HRS-01 | Control two drive motors independently and reach at least 0.5 m/s on level ground. | **Bench test.** Wheel RPM gave estimated speeds of **0.526 m/s left** and **0.533 m/s right** with the wheels off the ground. A timed floor run and steering test are still needed. [RPM measurement](https://upenn-embedded.github.io/ESE5190_final_project_26fa/hardware.html#proof-hrs-01) |
+| HRS-02 | Read encoder feedback from both drive motors. | **Pending.** Expected and measured encoder counts for both motors are still needed. |
+| HRS-03 | Carry at least 200 g without tipping during normal operation. | The website reports a payload capacity **above 3 kg**. The loaded driving and stability observations are still needed to verify the full requirement. |
+| HRS-04 | Measure obstacle distances from 0.3 to 1.0 m under controlled indoor conditions. | Atlas stopped at approximately **0.3 m**. Measurements across the full distance range are still needed. |
+| HRS-05 | Operate the wireless controller at an unobstructed distance of at least 3 m. | **Passed in Sprint 1.** The receiver recorded **5/5 commands at 119 ft (about 36 m)**. [Receiver captures](https://upenn-embedded.github.io/ESE5190_final_project_26fa/hardware.html#proof-hrs-05) |
+| HRS-06 | Maintain 5 V and 3.3 V logic supplies within ±5% during operating tests. | The website reports a pass. Measured rail voltages and ripple are still needed to verify the stated tolerances. |
+| HRS-07a | Run on battery power for at least 15 minutes. | **Passed.** The MVP test reported **20 minutes** of runtime, 5 minutes above the target. |
+| HRS-07b | Provide a physical emergency stop that cuts motor power. | **Pending.** The final report still needs the outcome of a physical motor-power cutoff test. |
 
 ### 4. Conclusion
 
