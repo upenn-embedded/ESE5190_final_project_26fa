@@ -19,7 +19,7 @@
       <p>Xinyi Gong · Kevin Zhao · Zikang Li</p>
     </header>
     <main>
-      <!-- 修改标题和下方文字，即可替换首页内容。 -->
+
       <section>
         <h2>Final Project Review</h2>
         <p>
@@ -39,25 +39,13 @@
             providing a practical demonstration of wearable sensing,
             wireless communication, and embedded motion control.
         </p>
-        
-        <figure>
-          <img
-            src="assets/project-placeholder.jpg"
-            alt="Placeholder illustration showing a gesture glove communicating with a wheeled robot"
-          />
-            <figcaption>
-                A wearable glove senses hand tilt and sends commands to a wheeled
-                robot.
-            </figcaption>
-        </figure>
-
-      </section>
+      </section>  
 
       <section>
         <h2>Demonstration Video</h2>
-        <p>
-          <a href="https://youtube.com/shorts/FD77wG5EsN4?feature=share">Watch the Atlas final demo on YouTube</a>
-        </p>
+        <div class="placeholder">
+            <a href="https://www.youtube.com/shorts/FD77wG5EsN4">Watch the Atlas final demo on YouTube</a>
+        </div>
       </section>
       
 
@@ -89,100 +77,78 @@
             </figcaption>
             </figure>
 
-        <!-- Photo 2: Side view -->
-        <figure class="photo-card">
-            <a href="assets/robot-side.jpg" target="_blank" rel="noopener">
-                <img
-                src="assets/robot-side.jpg"
-                alt="Side view showing the robot's wheels and cargo-platform mounting"
-                loading="lazy"
-                />
-            </a>
 
-            <figcaption>
-                <h3>Side View</h3>
-                <p>
-                The wheel arrangement and mounting structure
-                supporting the cargo platform.
-                </p>
-            </figcaption>
-        </figure>
 
-        <!-- Photo 3: Interior electronics -->
-        <figure class="photo-card">
-            <a href="assets/robot-electronics.jpg" target="_blank" rel="noopener">
-                <img
-                src="assets/robot-electronics.jpg"
-                alt="Exposed robot electronics showing controllers, motor drivers, and wiring"
-                loading="lazy"
-                />
-            </a>
+          <figure>
+              <img
+                class="diagram"
+                src="assets/more"
+              />
+                <figcaption>
+                  more images here
+                </figcaption>
+          </figure>
 
-            <figcaption>
-                <h3>Internal Electronics</h3>
-                <p>
-                The STM32 controller, ESP32 receiver, motor drivers,
-                and power distribution.
-                </p>
-            </figcaption>
-        </figure>
+        </section> 
 
-        <!-- Photo 4: Wearable glove -->
-        <figure class="photo-card">
-            <a href="assets/gesture-glove.jpg" target="_blank" rel="noopener">
-                <img
-                src="assets/gesture-glove.jpg"
-                alt="Wearable gesture-control glove with its IMU and ESP32"
-                loading="lazy"
-                />
-            </a>
 
-            <figcaption>
-                <h3>Wearable Controller</h3>
-                <p>
-                The glove-mounted IMU senses hand tilt, while
-                the ESP32 transmits movement commands wirelessly.
-                </p>
-            </figcaption>
-        </figure>
 
-        <!-- Photo 5: Cargo demonstration -->
-        <figure class="photo-card photo-card-wide">
-            <a href="assets/robot-cargo.jpg" target="_blank" rel="noopener">
-                <img
-                src="assets/robot-cargo.jpg"
-                alt="Atlas carrying a payload on its cargo platform"
-                loading="lazy"
-                />
-            </a>
 
-            <figcaption>
-                <h3>Cargo Transportation</h3>
-                <p>
-                Atlas carrying a payload during a supervised
-                indoor demonstration.
-                </p>
-            </figcaption>
-        </figure>
-        </div>
+     
+      <section>
+        <h2>Block Diagram</h2>
+          <img
+            class="diagram"
+            src="assets/block_diagram.png"
+          />
+          <p>
+            <strong>Gesture commands.</strong> The wearable ESP32 reads hand motion
+            from the LSM6DSO IMU over I²C and translates gestures into movement
+            commands. It sends those commands over ESP-NOW to the robot’s ESP32,
+            which forwards them to the STM32 over UART.
+          </p>
+
+          <p>
+            <strong>Motor control and feedback.</strong> The STM32 sends PWM signals
+            to the motor driver to control the left and right wheels. Wheel encoders
+            send A/B signals back to the STM32 to track wheel rotation. The STM32 also
+            reads distance measurements from the VL53L1X through an I²C multiplexer.
+          </p>
+
+          <p>
+            <strong>Power.</strong> A 3.7 V battery powers the wearable ESP32.
+            On the robot, an 11.1 V battery supplies the motor driver, and a separate
+            7.4 V battery feeds a buck converter that powers the STM32 and the
+            ESP32 receiver.
+          </p>
+
       </section>
+ 
 
 
       <section>
         <h2>Conclusion</h2>
+        <p>
+          Atlas demonstrated that a wearable glove can control a mobile robot
+          through hand gestures. Our biggest lesson was that getting each
+          subsystem to work on its own was only the first step. We also had to
+          verify how gesture recognition, wireless communication, and motor
+          control worked together. 
+        </p>
       </section> 
 
 
       <section>
-        <h2>More Information</h2>
+        <h2>More Sections</h2>
         <nav class="links" aria-label="Project documentation">
-          <a href="system.html">System Diagram</a>
           <a href="software.html">Software Requirements</a>
           <a href="hardware.html">Hardware Requirements</a>
         </nav>
       </section>
+
       <script src="demo.js"></script>
     </main>
+
 
     <footer>
       <strong>Copyright reserved by Team15 - Atlas</strong>
