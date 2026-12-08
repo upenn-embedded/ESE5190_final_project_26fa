@@ -10,6 +10,7 @@
     <title>Hardware Requirements | Gesture-Controlled Robot</title>
     <link rel="stylesheet" href="style.css" />
   </head>
+
   <body>
     <header>
       <p class="eyebrow">ESE 5190 · FINAL PROJECT</p>
@@ -19,56 +20,157 @@
     </header>
     <main>
       <a class="back" href="index.html">Back to home</a>
-      <section>
-        <h2>Hardware Requirements Specification</h2>
-        <p>
-          Editable hardware overview. Confirm the final part numbers, power
-          supply, wiring, and measured performance.
-        </p>
-        <table>
-          <thead>
-            <tr>
-              <th>Component</th>
-              <th>Purpose</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Wearable glove and LSM6DSO</td>
-              <td>Sense hand tilt.</td>
-            </tr>
-            <tr>
-              <td>ESP32 wireless modules</td>
-              <td>Transmit and receive gesture commands using ESP-NOW.</td>
-            </tr>
-            <tr>
-              <td>STM32 controller</td>
-              <td>Process received commands and control motor outputs.</td>
-            </tr>
-            <tr>
-              <td>Motor driver, motors, and chassis</td>
-              <td>Provide robot movement. Add final models.</td>
-            </tr>
-            <tr>
-              <td>Power supply</td>
-              <td>Add battery, regulator, and measured rail voltages.</td>
-            </tr>
-          </tbody>
-        </table>
-        <h3>Wireless range</h3>
-        <p>
-          HRS-05: validate reception at 3 m unobstructed. Add packet counts and
-          measured results.
-        </p>
-        <h3>Wiring and assembly</h3>
-        <p>Add wiring diagrams and annotated photographs here.</p>
-      </section>
+ 
+
+    <section>
+      <h2>Hardware Requirements and Validation</h2>
+
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">ID</th>
+            <th scope="col">Requirement</th>
+            <th scope="col">Test method</th>
+            <th scope="col">Measured result and evidence</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">HRS-01</th>
+            <td>
+              Control two DC motors independently and reach at least
+              0.5 m/s on level ground.
+            </td>
+            <td>
+              Time the robot over a measured straight path on level ground.
+              Command both left and right turns to verify steering.
+            </td>
+          <td>
+            <strong>Partially verified.</strong> Bench measurements
+            gave estimated speeds of 0.526 m/s for the left wheel and
+            0.533 m/s for the right wheel. Both wheels were off the ground.
+            The floor speed and steering tests are still pending.
+            <a href="assets/sprint2-wheel-rpm.png">Wheel speed measurement</a>
+          </td>
+        </tr>
+
+          <tr>
+            <th scope="row">HRS-02</th>
+            <td>
+              Acquire encoder feedback from both motors using the STM32.
+            </td>
+            <td>
+              Rotate each wheel a known number of revolutions. Compare the
+              recorded encoder counts with the expected counts.
+            </td>
+            <td>
+              <strong>Pending.</strong> Expected and measured counts for
+              both wheels are still to be recorded.
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row">HRS-03</th>
+            <td>
+              Carry at least 200 g of cargo without tipping under normal
+              test conditions.
+            </td>
+            <td>
+              Weigh the payload, secure it to the platform, and drive
+              forward, backward, and through turns. Record any tipping.
+            </td>
+            <td>
+              <strong>Pending.</strong> The tested payload mass and
+              stability observations are still to be recorded.
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row">HRS-04</th>
+            <td>
+              Measure obstacle distances from 0.3 m to 1.0 m under
+              controlled indoor conditions.
+            </td>
+            <td>
+              Place an obstacle at known distances across the test range
+              for each sensor. Compare sensor readings with those distances.
+            </td>
+            <td>
+              <strong>Pending.</strong> Distance readings and errors for
+              each sensor are still to be recorded.
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row">HRS-05</th>
+            <td>
+              Operate the wireless controller at an unobstructed distance
+              of at least 3 m.
+            </td>
+            <td>
+              Separate the glove and robot by a measured distance. Send
+              a known number of commands and record the receiver output.
+            </td>
+            <td>
+              <strong>Passed in the Sprint 1 test.</strong> The receiver
+              recorded all 5 expected commands at 119 ft (about 36 m).
+              <a href="assets/HRS1.jpg">Test capture 1</a> and
+              <a href="assets/HRS2.jpg">test capture 2</a>.
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row">HRS-06</th>
+            <td>
+              Keep the 5 V and 3.3 V logic supplies within ±5% of
+              their nominal voltages during the operating tests.
+            </td>
+            <td>
+              Measure both supply rails during startup, idle, and motor
+              operation. Record minimum and maximum voltages and check
+              for ripple and transients.
+            </td>
+            <td>
+              <strong>Pending.</strong> Compare the recorded voltages
+              with the limits of 4.75–5.25 V and 3.135–3.465 V.
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row">HRS-07a</th>
+            <td>Operate on battery power for at least 15 minutes.</td>
+            <td>
+              Start with a fully charged battery. Run a documented movement
+              cycle and record how long the robot operates normally.
+            </td>
+            <td>
+              <strong>Passed in the MVP report.</strong> The recorded
+              runtime was 20 minutes, exceeding the target by 5 minutes.
+              <!-- Add the runtime test log or recording here. -->
+            </td>
+          </tr>
+
+          <tr>
+            <th scope="row">HRS-07b</th>
+            <td>Provide a physical emergency stop that cuts motor power.</td>
+            <td>
+              Activate the emergency stop while the motors are running.
+              Record whether it cuts motor power in each trial.
+            </td>
+            <td>
+              <strong>Pending.</strong> The number of trials and the
+              motor power results are still to be recorded.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
 
       <section>
         <h2>More Information</h2>
         <nav class="links" aria-label="Project documentation">
           <a href="index.html"> Home Page</a>
-          <a href="system.html">System Diagram</a>
           <a href="software.html">Software Requirements</a>
         </nav>
       </section>
